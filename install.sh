@@ -131,14 +131,15 @@ else:
 open(p, 'w').write('\n'.join(lines))
 PY
 
-# 3. context-window sizing — compaction-basic is mounted inside the agent
-# preset's isolate group, NOT at profile root, so a profile-level compaction row
-# composes as `disabled: true` and changes nothing. Its 65536-token default
-# headroom therefore has to fit inside the window the adapter declares:
-#   pressure = window - reserved - 65536  must be > 0
-# gemini-web's real ceiling is ~32k tokens of prompt, so declare 96000: the
-# budget is positive (30464) and auto-compaction fires at ~30k, just under the
-# bridge's own cap.
+# 3. model list + window sizing
+#  - the bridge exposes "thinking" as SEPARATE model ids (gemini-4-neon-thinking,
+#    ...), not as a reasoning_effort level, so they have to be listed as models.
+#  - compaction-basic is mounted inside the agent preset's isolate group, NOT at
+#    profile root, so a profile-level compaction row composes as `disabled: true`
+#    and changes nothing. Its 65536-token default headroom must instead fit the
+#    window the adapter declares (pressure = window - reserved - 65536 > 0).
+#    gemini-web's real ceiling is ~32k tokens of prompt, so declare 96000: the
+#    budget is positive (30464) and auto-compaction fires at ~30k, under the cap.
 python3 - "$P" <<'PY'
 import sys, re
 p = sys.argv[1]
@@ -149,13 +150,32 @@ except StopIteration:
     sys.exit('gemini-web block missing')
 end = next((j for j in range(start + 1, len(lines))
             if lines[j].strip() and not lines[j].startswith('        ')), len(lines))
-body, changed = lines[start + 1:end], 0
+body = lines[start + 1:end]
+
+REQUIRED = [('gemini-4-carbon', 'Web 4 Carbon'),
+            ('gemini-4-neon', 'Web 4 Neon'),
+            ('gemini-4-hydrogen', 'Web 4 Hydrogen'),
+            ('gemini-3.6-flash', 'Web 3.6 Flash (free)'),
+            ('gemini-4-neon-thinking', 'Web 4 Neon (thinking)'),
+            ('gemini-4-hydrogen-thinking', 'Web 4 Hydrogen (thinking)'),
+            ('gemini-4-argon-thinking', 'Web 4 Argon (thinking)'),
+            ('gemini-3.8-flash-thinking', 'Web 3.8 Flash (thinking)')]
+
+present = {m.group(1) for m in re.finditer(r'- id:\s*(\S+)', '\n'.join(body))}
+missing = [(i, n) for i, n in REQUIRED if i not in present]
+if missing:
+    add = []
+    for mid, name in missing:
+        add += [f'          - id: {mid}', f'            name: {name}',
+                '            contextWindow: 96000', '            reasoningEfforts: false']
+    body += add
+sized = 0
 for i, l in enumerate(body):
     if re.match(r'\s*(defaultContextWindow|contextWindow):\s*32000\s*$', l):
-        body[i] = re.sub(r'32000', '96000', l); changed += 1
+        body[i] = re.sub(r'32000', '96000', l); sized += 1
 lines[start + 1:end] = body
 open(p, 'w').write('\n'.join(lines))
-print(f'window sized to 96000 ({changed} field(s))')
+print(f'models +{len(missing)}, window sized {sized}')
 PY
 
 echo "backup: ${P}.bak.*"
