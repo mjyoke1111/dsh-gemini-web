@@ -131,43 +131,31 @@ else:
 open(p, 'w').write('\n'.join(lines))
 PY
 
-# 3. compaction policy — gemini-web declares a 32000-token window, but
-# compaction-basic's 65536 default headroom leaves no pressure budget, so a
-# model switch dies with MODEL_SWITCH_COMPACTION_FAILED. Scope a policy to this
-# lane's models only; every other provider keeps its defaults.
+# 3. context-window sizing — compaction-basic is mounted inside the agent
+# preset's isolate group, NOT at profile root, so a profile-level compaction row
+# composes as `disabled: true` and changes nothing. Its 65536-token default
+# headroom therefore has to fit inside the window the adapter declares:
+#   pressure = window - reserved - 65536  must be > 0
+# gemini-web's real ceiling is ~32k tokens of prompt, so declare 96000: the
+# budget is positive (30464) and auto-compaction fires at ~30k, just under the
+# bridge's own cap.
 python3 - "$P" <<'PY'
 import sys, re
 p = sys.argv[1]
 lines = open(p).read().split('\n')
-MODELS = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.6-flash']
-ENTRIES = ''.join(
-    f"      - provider: gemini-web\n        model: {m}\n        headroomTokens: 6000\n        maxTokens: 8192\n"
-    for m in MODELS)
-BLOCK = ("\n- id: compaction-basic\n  name: '@deepseek-ai/dsh-compaction-basic'\n"
-         "  config:\n    modelPolicies:\n" + ENTRIES)
-if not any(l.rstrip() == '- id: compaction-basic' for l in lines):
-    lines += BLOCK.split('\n')
-    open(p, 'w').write('\n'.join(lines))
-    print('compaction policy appended')
-else:
-    text = '\n'.join(lines)
-    missing = [m for m in MODELS
-               if not re.search(r'- provider: gemini-web\s*\n\s*model: %s\b' % re.escape(m), text)]
-    if not missing:
-        print('compaction policy already covers gemini-web')
-    else:
-        out, done = [], False
-        for l in lines:
-            out.append(l)
-            if not done and l.rstrip() == '    modelPolicies:':
-                for m in missing:
-                    out += ['      - provider: gemini-web', f'        model: {m}',
-                            '        headroomTokens: 6000', '        maxTokens: 8192']
-                done = True
-        if not done:
-            out += BLOCK.split('\n')
-        open(p, 'w').write('\n'.join(out))
-        print('compaction policy extended: ' + ', '.join(missing))
+try:
+    start = next(i for i, l in enumerate(lines) if l.rstrip() == '      gemini-web:')
+except StopIteration:
+    sys.exit('gemini-web block missing')
+end = next((j for j in range(start + 1, len(lines))
+            if lines[j].strip() and not lines[j].startswith('        ')), len(lines))
+body, changed = lines[start + 1:end], 0
+for i, l in enumerate(body):
+    if re.match(r'\s*(defaultContextWindow|contextWindow):\s*32000\s*$', l):
+        body[i] = re.sub(r'32000', '96000', l); changed += 1
+lines[start + 1:end] = body
+open(p, 'w').write('\n'.join(lines))
+print(f'window sized to 96000 ({changed} field(s))')
 PY
 
 echo "backup: ${P}.bak.*"
