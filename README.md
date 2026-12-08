@@ -8,7 +8,7 @@ Why an installer instead of a bundle: the DSH loader replaces a plugin row's `co
 
 ```bash
 # point at a running gemini-web2api (localhost proxy or a public tunnel)
-curl -fsSL https://raw.githubusercontent.com/muhib-karim/dsh-gemini-web/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/mjyoke1111/dsh-gemini-web/main/install.sh \
   | bash -s -- --url https://your-proxy.example/v1 --key sk-your-key
 ```
 
@@ -17,6 +17,30 @@ Then restart the harness on that machine (close/reopen the app, or restart the s
 - `Web 4 Carbon` / `Web 4 Neon` — paid-account cookie required
 - `Web 4 Hydrogen` — any signed-in cookie
 - `Web 3.6 Flash` — anonymous free tier
+
+### Re-running: rotate the tunnel
+
+Cloudflare **quick tunnels rotate**. When the hostname dies, just re-run with the new `--url` — the installer rewrites `baseURL` in place and refreshes the key. No need to delete the block first.
+
+```bash
+curl -fsSL .../install.sh | bash -s -- --url https://new-name.trycloudflare.com/v1 --key sk-...
+```
+
+## How the key is wired (important)
+
+`@deepseek-ai/dsh-llm-pi-ai` only accepts **`apiKeyEnv`**, whose schema role is `credential-ref`. An inline `apiKey:` field is *not* in the schema, is silently dropped, and every turn then fails with:
+
+```
+PI_AI_ERROR
+No API key for provider: gemini-web
+```
+
+So the installer writes the key to the credentials store instead:
+
+- `$DSH_HOME/.credentials.yaml` → `refs:` → `GEMINI_WEB_API_KEY: <key>` (file chmod 600)
+- the provider block gets `apiKeyEnv: GEMINI_WEB_API_KEY`
+
+Use `--env NAME` to pick a different ref name. Both the credentials file and the patch are read **at boot**, so a restart is required after any change.
 
 ## The proxy side
 
