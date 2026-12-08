@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 # dsh-gemini-web — add / update the Gemini Web (cookie quota) provider in this
-# machine's DSH profile.
+# machine's DSH profile, with vision, 1M context, and Antigravity-style
+# thinking-level pills (via a zero-daemon Cordis plugin).
 #
 # Idempotent AND updatable: re-running with a new --url rewrites the tunnel URL
-# in place (trycloudflare quick tunnels rotate), and the API key is always
-# (re)written to the credentials store.
-#
-# Why apiKeyEnv and not apiKey: @deepseek-ai/dsh-llm-pi-ai only accepts
-# `apiKeyEnv` (schema role: credential-ref) — an inline `apiKey` field is
-# silently dropped and every turn fails with
-#   PI_AI_ERROR No API key for provider: gemini-web
-# So the key goes into $DSH_HOME/.credentials.yaml under refs:, exactly like
-# FIREWORKS_NEXUS_API_KEY / HORDE_KEY.
+# in place (trycloudflare quick tunnels rotate), refreshes the API key in
+# $DSH_HOME/.credentials.yaml, and updates the provider + thinking plugin.
 #
 # Usage: ./install.sh [--url BASE_URL] [--key API_KEY] [--env NAME] [--dsh-home PATH]
 set -euo pipefail
@@ -27,6 +21,8 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "unknown flag $1"; exit 1;; esac; done
 P="$DSH_HOME/profiles/web/cordis.patch.yml"
 C="$DSH_HOME/.credentials.yaml"
+PLUGIN_DIR="$DSH_HOME/plugins-local/dsh-gemini-web-thinking"
+PLUGIN_FILE="$PLUGIN_DIR/index.js"
 [ -f "$P" ] || { echo "profile patch not found: $P"; exit 1; }
 
 # 1. credentials ref (create the file/section if missing, update if present)
@@ -53,130 +49,183 @@ os.chmod(path, 0o600)
 print(f'credentials {action}: {name} in {path}')
 PY
 
-# 2. provider block — insert, or update URL / key wiring in place
-cp "$P" "$P.bak.$(date +%s)"
-python3 - "$P" "$URL" "$ENVN" <<'PY'
-import sys
-p, url, envn = sys.argv[1], sys.argv[2], sys.argv[3]
-text = open(p).read()
-lines = text.split('\n')
+# 2. zero-daemon Cordis plugin: translates reasoning_effort pills into the
+#    bridge's -thinking model IDs (gemini-web2api-go ignores reasoning_effort).
+mkdir -p "$PLUGIN_DIR"
+cat > "$PLUGIN_FILE" <<'JS'
+/**
+ * dsh-gemini-web-thinking: map OpenAI `reasoning_effort` pills to
+ * gemini-web2api-go's `-thinking` model IDs inside the engine process.
+ *
+ * Triggered only on requests carrying `X-Dsh-Gemini-Web: 1` (which is stripped
+ * before forwarding upstream), so rotating trycloudflare URLs work without
+ * touching this plugin and other providers are untouched.
+ */
+export const name = 'gemini-web-thinking';
+export const inject = [];
 
-MODELS = """        models:
-          - id: gemini-4-carbon
-            name: Web 4 Carbon
-            contextWindow: 32000
-            reasoningEfforts: false
-          - id: gemini-4-neon
-            name: Web 4 Neon
-            contextWindow: 32000
-            reasoningEfforts: false
-          - id: gemini-4-hydrogen
-            name: Web 4 Hydrogen
-            contextWindow: 32000
-            reasoningEfforts: false
-          - id: gemini-3.6-flash
-            name: Web 3.6 Flash (free)
-            contextWindow: 32000
-            reasoningEfforts: false"""
+const ORIG_FETCH_SYM = Symbol.for('dsh.geminiWebThinking.origFetch');
+const HEADER_KEY = 'x-dsh-gemini-web';
+
+// Working thinking routes verified against gemini-web2api-go /v1/models:
+// - gemini-4-carbon   + thinking -> gemini-4-argon-thinking-medium
+// - gemini-4-hydrogen + thinking -> gemini-4-hydrogen-thinking
+const THINKING_MODEL_MAP = {
+  'gemini-4-carbon': 'gemini-4-argon-thinking-medium',
+  'gemini-4-hydrogen': 'gemini-4-hydrogen-thinking',
+};
+
+function extractHeaderAndClone(headers) {
+  if (!headers) return { matched: false, headers };
+  const out = new Headers(headers);
+  if (!out.has(HEADER_KEY)) return { matched: false, headers };
+  out.delete(HEADER_KEY);
+  out.delete('content-length');
+  return { matched: true, headers: out };
+}
+
+export function apply(ctx) {
+  if (typeof globalThis.fetch !== 'function') return;
+  if (!globalThis[ORIG_FETCH_SYM]) {
+    globalThis[ORIG_FETCH_SYM] = globalThis.fetch;
+  }
+  const origFetch = globalThis[ORIG_FETCH_SYM];
+
+  const wrappedFetch = async function geminiWebThinkingFetch(input, init) {
+    try {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('/chat/completions') && init && typeof init.body === 'string') {
+        const { matched, headers } = extractHeaderAndClone(init.headers);
+        if (matched) {
+          const payload = JSON.parse(init.body);
+          const effort = payload?.reasoning_effort;
+          if (typeof effort === 'string' && effort !== '' && effort !== 'none' && effort !== 'off') {
+            const mapped = THINKING_MODEL_MAP[payload.model];
+            if (mapped) payload.model = mapped;
+          }
+          if (payload && Object.prototype.hasOwnProperty.call(payload, 'reasoning_effort')) {
+            delete payload.reasoning_effort;
+          }
+          return origFetch(input, {
+            ...init,
+            headers,
+            body: JSON.stringify(payload),
+          });
+        }
+      }
+    } catch {
+      // Fall through to unmodified fetch on any parse/shape mismatch.
+    }
+    return origFetch(input, init);
+  };
+
+  globalThis.fetch = wrappedFetch;
+  ctx.logger?.info('gemini-web-thinking: fetch rewrite active');
+  ctx.effect(() => () => {
+    if (globalThis.fetch === wrappedFetch) {
+      globalThis.fetch = origFetch;
+    }
+  });
+}
+JS
+chmod 644 "$PLUGIN_FILE"
+echo "plugin installed: $PLUGIN_FILE"
+
+# 3. provider block + plugin mount in cordis.patch.yml (idempotent)
+cp "$P" "$P.bak.$(date +%s)"
+python3 - "$P" "$URL" "$ENVN" "$PLUGIN_FILE" <<'PY'
+import sys
+p, url, envn, plugin_file = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+lines = open(p).read().split('\n')
 
 BLOCK = f"""      gemini-web:
         displayName: Gemini Web
         api: openai-completions
         baseURL: {url}
         apiKeyEnv: {envn}
+        headers:
+          X-Dsh-Gemini-Web: "1"
         compat:
           thinkingFormat: openai
-          supportsReasoningEffort: false
-        defaultContextWindow: 32000
+          supportsReasoningEffort: true
+        defaultContextWindow: 1000000
         defaultMaxTokens: 8192
-{MODELS}"""
+        defaultInput:
+          - text
+          - image
+        models:
+          - id: gemini-4-carbon
+            name: Gemini 4 Carbon
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              "off": null
+              medium: medium
+          - id: gemini-4-neon
+            name: Gemini 4 Neon
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts: false
+          - id: gemini-4-hydrogen
+            name: Gemini 4 Hydrogen
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              "off": null
+              high: high"""
 
-# --- existing block: rewrite baseURL, apiKey->apiKeyEnv, drop stale inline key
+# Replace existing gemini-web block in place, or insert under llm-pi-ai providers:
 start = next((i for i, l in enumerate(lines) if l.rstrip() == '      gemini-web:'), None)
 if start is not None:
     end = next((j for j in range(start + 1, len(lines))
                 if lines[j].strip() and not lines[j].startswith('        ')), len(lines))
-    body, changed = lines[start + 1:end], []
-    have_env = have_url = False
-    for l in body:
-        s = l.strip()
-        if s.startswith('baseURL:'):
-            l = f'        baseURL: {url}'; have_url = True
-        elif s.startswith('apiKeyEnv:'):
-            l = f'        apiKeyEnv: {envn}'; have_env = True
-        elif s.startswith('apiKey:'):          # legacy installer output — drop it
-            continue
-        changed.append(l)
-    if not have_url:
-        changed.insert(1, f'        baseURL: {url}')
-    if not have_env:
-        k = next((n for n, l in enumerate(changed) if l.strip().startswith('api:')), -1)
-        changed.insert(k + 1 if k >= 0 else 1, f'        apiKeyEnv: {envn}')
-    lines[start + 1:end] = changed
-    print('provider updated (url + apiKeyEnv)')
+    lines[start:end] = BLOCK.split('\n')
+    print('provider updated (3 models, 1M context, vision, thinking pills)')
 else:
     out, done = [], False
     for i, l in enumerate(lines):
         out.append(l)
-        if not done and l.strip() == 'providers:' and lines[i - 1].strip() == 'config:':
+        if not done and l.strip() == 'providers:' and i > 0 and lines[i - 1].strip() == 'config:':
             for j in range(i + 1, len(lines)):
-                if lines[j].startswith('      ') and lines[j].rstrip().endswith(':') \
-                        and not lines[j].startswith('        '):
-                    out.append(BLOCK); done = True; break
+                if (lines[j].startswith('      ') and lines[j].rstrip().endswith(':')
+                        and not lines[j].startswith('        ')):
+                    out.extend(BLOCK.split('\n')); done = True; break
     if not done:
         sys.exit('could not locate the llm-pi-ai providers list')
     lines = out
-    print('provider inserted')
+    print('provider inserted (3 models, 1M context, vision, thinking pills)')
+
+# Mount gemini-web-thinking plugin idempotently
+plugin_uri = f'file://{plugin_file}'
+existing = next((i for i, l in enumerate(lines) if l.strip() == '- id: gemini-web-thinking'), None)
+if existing is not None:
+    if existing + 1 < len(lines) and lines[existing + 1].strip().startswith('name:'):
+        indent = lines[existing + 1][:len(lines[existing + 1]) - len(lines[existing + 1].lstrip())]
+        lines[existing + 1] = f'{indent}name: {plugin_uri}'
+    print('plugin mount updated')
+else:
+    ins = next((i for i, l in enumerate(lines) if l.rstrip() == '- insert:'), None)
+    if ins is not None:
+        # Insert right after `- insert:`
+        lines[ins + 1:ins + 1] = [
+            '    - id: gemini-web-thinking',
+            f'      name: {plugin_uri}',
+        ]
+    else:
+        if lines and lines[-1] != '':
+            lines.append('')
+        lines.extend([
+            '- insert:',
+            '    - id: gemini-web-thinking',
+            f'      name: {plugin_uri}',
+        ])
+    print('plugin mount inserted')
 
 open(p, 'w').write('\n'.join(lines))
 PY
-
-# 3. model list + window sizing
-#  - the bridge exposes "thinking" as SEPARATE model ids (gemini-4-neon-thinking,
-#    ...), not as a reasoning_effort level, so they have to be listed as models.
-#  - compaction-basic is mounted inside the agent preset's isolate group, NOT at
-#    profile root, so a profile-level compaction row composes as `disabled: true`
-#    and changes nothing. Its 65536-token default headroom must instead fit the
-#    window the adapter declares (pressure = window - reserved - 65536 > 0).
-#    gemini-web's real ceiling is ~32k tokens of prompt, so declare 96000: the
-#    budget is positive (30464) and auto-compaction fires at ~30k, under the cap.
-python3 - "$P" <<'PY'
-import sys, re
-p = sys.argv[1]
-lines = open(p).read().split('\n')
-try:
-    start = next(i for i, l in enumerate(lines) if l.rstrip() == '      gemini-web:')
-except StopIteration:
-    sys.exit('gemini-web block missing')
-end = next((j for j in range(start + 1, len(lines))
-            if lines[j].strip() and not lines[j].startswith('        ')), len(lines))
-body = lines[start + 1:end]
-
-REQUIRED = [('gemini-4-carbon', 'Web 4 Carbon'),
-            ('gemini-4-neon', 'Web 4 Neon'),
-            ('gemini-4-hydrogen', 'Web 4 Hydrogen'),
-            ('gemini-3.6-flash', 'Web 3.6 Flash (free)'),
-            ('gemini-4-neon-thinking', 'Web 4 Neon (thinking)'),
-            ('gemini-4-hydrogen-thinking', 'Web 4 Hydrogen (thinking)'),
-            ('gemini-4-argon-thinking', 'Web 4 Argon (thinking)'),
-            ('gemini-3.8-flash-thinking', 'Web 3.8 Flash (thinking)')]
-
-present = {m.group(1) for m in re.finditer(r'- id:\s*(\S+)', '\n'.join(body))}
-missing = [(i, n) for i, n in REQUIRED if i not in present]
-if missing:
-    add = []
-    for mid, name in missing:
-        add += [f'          - id: {mid}', f'            name: {name}',
-                '            contextWindow: 96000', '            reasoningEfforts: false']
-    body += add
-sized = 0
-for i, l in enumerate(body):
-    if re.match(r'\s*(defaultContextWindow|contextWindow):\s*32000\s*$', l):
-        body[i] = re.sub(r'32000', '96000', l); sized += 1
-lines[start + 1:end] = body
-open(p, 'w').write('\n'.join(lines))
-print(f'models +{len(missing)}, window sized {sized}')
-PY
-
-echo "backup: ${P}.bak.*"
-echo "now restart the DSH harness on this machine (close+reopen the app, or restart the service)"
