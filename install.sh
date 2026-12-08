@@ -131,5 +131,44 @@ else:
 open(p, 'w').write('\n'.join(lines))
 PY
 
+# 3. compaction policy — gemini-web declares a 32000-token window, but
+# compaction-basic's 65536 default headroom leaves no pressure budget, so a
+# model switch dies with MODEL_SWITCH_COMPACTION_FAILED. Scope a policy to this
+# lane's models only; every other provider keeps its defaults.
+python3 - "$P" <<'PY'
+import sys, re
+p = sys.argv[1]
+lines = open(p).read().split('\n')
+MODELS = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.6-flash']
+ENTRIES = ''.join(
+    f"      - provider: gemini-web\n        model: {m}\n        headroomTokens: 6000\n        maxTokens: 8192\n"
+    for m in MODELS)
+BLOCK = ("\n- id: compaction-basic\n  name: '@deepseek-ai/dsh-compaction-basic'\n"
+         "  config:\n    modelPolicies:\n" + ENTRIES)
+if not any(l.rstrip() == '- id: compaction-basic' for l in lines):
+    lines += BLOCK.split('\n')
+    open(p, 'w').write('\n'.join(lines))
+    print('compaction policy appended')
+else:
+    text = '\n'.join(lines)
+    missing = [m for m in MODELS
+               if not re.search(r'- provider: gemini-web\s*\n\s*model: %s\b' % re.escape(m), text)]
+    if not missing:
+        print('compaction policy already covers gemini-web')
+    else:
+        out, done = [], False
+        for l in lines:
+            out.append(l)
+            if not done and l.rstrip() == '    modelPolicies:':
+                for m in missing:
+                    out += ['      - provider: gemini-web', f'        model: {m}',
+                            '        headroomTokens: 6000', '        maxTokens: 8192']
+                done = True
+        if not done:
+            out += BLOCK.split('\n')
+        open(p, 'w').write('\n'.join(out))
+        print('compaction policy extended: ' + ', '.join(missing))
+PY
+
 echo "backup: ${P}.bak.*"
 echo "now restart the DSH harness on this machine (close+reopen the app, or restart the service)"
