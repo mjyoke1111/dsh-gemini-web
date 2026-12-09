@@ -52,6 +52,26 @@ test('extracts cookies from Netscape cookies.txt', () => {
   assert.equal(res.count, 3);
 });
 
+test('extracts #HttpOnly_ cookies and prioritizes gemini.google.com in Netscape cookies.txt', () => {
+  const netscape = [
+    '# Netscape HTTP Cookie File',
+    '#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1999999999\t__Secure-1PSID\thttp_psid',
+    '#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1999999999\t__Secure-1PSIDTS\thttp_ts',
+    '#HttpOnly_gemini.google.com\tFALSE\t/\tTRUE\t1999999999\tOSID\tgemini_osid',
+    '#HttpOnly_mail.google.com\tFALSE\t/\tTRUE\t1999999999\tOSID\tmail_osid',
+    'example.com\tFALSE\t/\tTRUE\t1999999999\tTRACKER\tignore_me',
+  ].join('\n');
+  const res = parseGoogleCookieInput(netscape);
+  assert.equal(res.ok, true);
+  assert.equal(res.format, 'netscape');
+  assert.equal(res.count, 3);
+  assert.match(res.cookie, /__Secure-1PSID=http_psid/);
+  assert.match(res.cookie, /__Secure-1PSIDTS=http_ts/);
+  assert.match(res.cookie, /OSID=gemini_osid/);
+  assert.doesNotMatch(res.cookie, /TRACKER=/);
+  assert.doesNotMatch(res.cookie, /mail_osid/);
+});
+
 test('rejects input missing __Secure-1PSID and warns when OSID is absent', () => {
   const bad = parseGoogleCookieInput('PREF=123; NID=456');
   assert.equal(bad.ok, false);

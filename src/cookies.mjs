@@ -58,6 +58,14 @@ function extractFromCurl(input) {
   return null;
 }
 
+function geminiDomainRank(rawDomain) {
+  if (rawDomain === undefined || rawDomain === null || String(rawDomain).trim() === '') return 1;
+  const host = String(rawDomain).trim().toLowerCase().replace(/^\.+/, '');
+  if (host === 'gemini.google.com') return 3;
+  if (host === 'google.com') return 2;
+  return 0;
+}
+
 function extractFromJson(input) {
   const trimmed = input.trim();
   if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null;
@@ -68,12 +76,18 @@ function extractFromJson(input) {
     return null;
   }
   const map = new Map();
+  const ranks = new Map();
   if (Array.isArray(parsed)) {
     for (const item of parsed) {
       if (item && typeof item === 'object' && typeof item.name === 'string' && typeof item.value === 'string') {
+        const rank = geminiDomainRank(item.domain);
+        if (rank <= 0) continue;
         const name = item.name.trim();
         const value = item.value.trim();
-        if (name && value) map.set(name, value);
+        if (name && value && rank >= (ranks.get(name) ?? 0)) {
+          map.set(name, value);
+          ranks.set(name, rank);
+        }
       }
     }
     return map.size > 0 ? map : null;
@@ -95,16 +109,22 @@ function extractFromJson(input) {
 function extractFromNetscape(input) {
   const lines = input.split(/\r?\n/);
   const map = new Map();
+  const ranks = new Map();
   let matchedLines = 0;
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const cols = trimmed.split('\t');
+    if (!trimmed) continue;
+    const normalized = trimmed.replace(/^#HttpOnly_/i, '');
+    if (!normalized || normalized.startsWith('#')) continue;
+    const cols = normalized.split('\t');
     if (cols.length >= 7) {
+      const rank = geminiDomainRank(cols[0]);
+      if (rank <= 0) continue;
       const name = cols[5]?.trim();
-      const value = cols[6]?.trim();
-      if (name && value) {
+      const value = cols.slice(6).join('\t').trim();
+      if (name && value && rank >= (ranks.get(name) ?? 0)) {
         map.set(name, value);
+        ranks.set(name, rank);
         matchedLines += 1;
       }
     }
