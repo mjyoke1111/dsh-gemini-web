@@ -1,55 +1,50 @@
 # dsh-gemini-web
 
-Adds the **Gemini Web (cookie quota)** provider to a DeepSeek Harness profile — a separate quota lane next to Antigravity, using [zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go) as the bridge to `gemini.google.com`.
+All-in-one **Gemini Web (cookie quota)** proxy and DeepSeek Harness (DSH) installer — a separate Ultra/Pro quota lane alongside Antigravity, built on [zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go).
 
-Out of the box it configures:
-- **1M context window** (prevents `MODEL_SWITCH_COMPACTION_FAILED` on tool-heavy sessions)
-- **Vision (`text` + `image`)** on all models so screenshots attach natively
-- **Antigravity-style thinking pills** via a zero-daemon Cordis plugin (`$DSH_HOME/plugins-local/dsh-gemini-web-thinking/index.js`) that translates `reasoning_effort` into `gemini-web2api-go`'s `-thinking` model IDs inside the DSH process
-- **Credential-ref wiring** (`apiKeyEnv: GEMINI_WEB_API_KEY` in `$DSH_HOME/.credentials.yaml`, chmod 600)
+## What's included
 
-Why an installer instead of a bundle: the DSH loader replaces a plugin row's `config` wholesale, never deep-merging, so a config bundle would wipe every other provider under `dsh-llm-pi-ai`. This script updates only the `gemini-web` block and its plugin mount, preserves everything else, backs up `cordis.patch.yml`, and is idempotent.
+- **Patched `gemini-web2api-go` proxy (Go):**
+  - **Native `reasoning_effort` support** in `/v1/chat/completions` (`reasoning_effort`, `thinking.type`) and `/v1/responses` (`reasoning.effort`), mapped directly to Gemini Web's working thinking tiers (`gemini-4-carbon` → Medium wire tier, `gemini-4-hydrogen` → High/Extended tier) while keeping legacy `-thinking` model IDs compatible.
+  - **Multi-turn conversation reuse on by default (`multi_turn: true`)** so follow-up turns continue the server-side `gemini.google.com` conversation instead of re-uploading the full context and tool schemas every turn.
+- **One-command DSH installer (`install.sh`):**
+  - **1M context window** (prevents `MODEL_SWITCH_COMPACTION_FAILED` on tool-heavy sessions).
+  - **Vision (`text` + `image`)** enabled on all models so screenshots attach natively.
+  - **Clean Antigravity-style 3-model picker** with thinking-level pills (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`).
+  - **Zero-daemon thinking plugin** (`$DSH_HOME/plugins-local/dsh-gemini-web-thinking/index.js`) for backwards compatibility with upstream proxies.
+  - **Credential-ref wiring** (`apiKeyEnv: GEMINI_WEB_API_KEY` in `$DSH_HOME/.credentials.yaml`, chmod 600).
 
-## Install
+## 1. Run the proxy
+
+Download a prebuilt binary from [GitHub Releases](https://github.com/mjyoke1111/dsh-gemini-web/releases), build from source (`go build -o gemini-web2api .`), or run via Docker (`docker compose up -d`):
 
 ```bash
-# point at a running gemini-web2api (localhost proxy or a public tunnel)
-curl -fsSL https://raw.githubusercontent.com/mjyoke1111/dsh-gemini-web/main/install.sh \
-  | bash -s -- --url https://your-proxy.example/v1 --key sk-your-key
+./gemini-web2api --port 8083 --admin-token <admin-token> --api-key <api-key>
 ```
 
-Then switch to any model in the picker (hot-reloads `cordis.patch.yml` without a restart) or reopen the app. The model picker gains a **Gemini Web** group:
+Then open `http://127.0.0.1:8083/admin` → **Cookie Pool** and import your `gemini.google.com` cookie:
+- Export from **Firefox** (Chrome's device-bound sessions stop renewing after ~30 min) and include `OSID`.
+- If multiple Google accounts are signed in, set **account index** to the `/u/N/` index of your paid account.
 
-- `Gemini 4 Carbon` (`off` / `medium` thinking) — paid-account cookie required
-- `Gemini 4 Neon` — paid-account cookie required
+## 2. Install into DeepSeek Harness
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjyoke1111/dsh-gemini-web/main/install.sh \
+  | bash -s -- --url https://your-proxy.example/v1 --key <api-key>
+```
+
+Switch models once in the DSH picker (hot-reloads `cordis.patch.yml` with no restart) or reopen the app. You'll get a **Gemini Web** group with:
+- `Gemini 4 Carbon` (`off` / `medium` thinking) — paid/Ultra cookie required
+- `Gemini 4 Neon` — paid/Ultra cookie required
 - `Gemini 4 Hydrogen` (`off` / `high` thinking) — any signed-in cookie
 
-### Re-running: rotate the tunnel
+### Rotating tunnel URLs
 
-Cloudflare **quick tunnels rotate**. When the hostname changes, re-run with the new `--url` — the installer updates `baseURL` in place and refreshes the key. Because the thinking plugin keys off an internal request header (`X-Dsh-Gemini-Web`, stripped before forwarding), URL rotations require no plugin edits.
+If you expose the proxy with a Cloudflare quick tunnel and the hostname changes, re-run the same command with the new `--url` — `install.sh` updates `baseURL` and `.credentials.yaml` in place without duplicating entries.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/mjyoke1111/dsh-gemini-web/main/install.sh \
-  | bash -s -- --url https://new-name.trycloudflare.com/v1 --key sk-your-key
-```
+## Notes & upstream limits
 
-## How the key and thinking pills work
-
-- **`apiKeyEnv` (not `apiKey`):** `@deepseek-ai/dsh-llm-pi-ai` only accepts `apiKeyEnv` (schema role: `credential-ref`). An inline `apiKey:` field is silently dropped and fails with `PI_AI_ERROR: No API key for provider: gemini-web`. Use `--env NAME` to pick a custom ref name.
-- **Thinking pills:** `gemini-web2api-go` ignores OpenAI's `reasoning_effort` field and only enables thinking via separate model IDs (`gemini-4-argon-thinking-medium`, `gemini-4-hydrogen-thinking`). The installed `dsh-gemini-web-thinking` plugin intercepts `gemini-web` chat completion requests in-process, rewrites `model` when `reasoning_effort` is set, and strips the header and `reasoning_effort` before sending upstream.
-
-## The proxy side
-
-```bash
-# on the machine that holds the Google cookie
-gemini-web2api --port 8083 --admin-token <admin> --api-key <key>
-# import the cookie in http://127.0.0.1:8083/admin -> Cookie Pool
-```
-
-Export the cookie from **Firefox** on `gemini.google.com` (Chrome's device-bound sessions stop renewing within ~30 min). Include `OSID`. If several Google accounts are logged in, set the **account index** to the `/u/N/` number of the paid account — a wrong index silently downgrades paid models to 4 Hydrogen.
-
-## Reality check
-
-`gemini.google.com` has no API prompt caching and emulates tool calls at the prompt level, so tool-heavy DSH sessions take ~10–25s per turn while the context uploads. It is a genuinely separate Ultra quota lane, best used as a second brain or fallback alongside Antigravity.
+- **Neon & Carbon High thinking:** `gemini.google.com` currently requires the `inner[49]=40` no-hang slot on paid mode 3 (Neon) and mode 8 (Carbon) requests without botguard, which disables the High thinking tier (`wire=2`). Carbon's Medium thinking tier (`wire=4`) and Hydrogen's High thinking tier work reliably.
+- **Tool calling:** emulates OpenAI tool calls at the prompt level; `multi_turn: true` avoids re-uploading tool definitions on continuation turns.
 
 MIT.
