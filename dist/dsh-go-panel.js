@@ -35,8 +35,9 @@ function readFormField(eventVal, fieldName, fallback) {
 
 export function registerDshGoPanel(ctx, { configStore, bridge }) {
   ctx.inject(['dshGo'], (child) => {
-    const dshGo = child.get?.('dshGo') ?? child.dshGo;
-    if (!dshGo || typeof dshGo.panel !== 'function') return;
+    // Must invoke via `child.dshGo.*` (not `child.get('dshGo')`) so Cordis's
+    // TRACKER binds `this.ctx = child` for plugin ownership resolution.
+    if (!child.dshGo || typeof child.dshGo.panel !== 'function') return;
 
     // In-memory form drafts (never persisted as secrets to disk).
     const draft = {
@@ -68,8 +69,8 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
     }
 
     // 1-tap clipboard import from composer `+` tools menu (supports up to 16 KiB clipboard!)
-    if (typeof dshGo.on === 'function') {
-      dshGo.on('import-gemini-cookie', (scope) => {
+    if (typeof child.dshGo.on === 'function') {
+      child.dshGo.on('import-gemini-cookie', (scope) => {
         const clip = typeof scope?.clipboard === 'string' ? scope.clipboard.trim() : '';
         if (!clip) {
           return { toast: 'Clipboard is empty — copy cookie first' };
@@ -82,7 +83,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
               return { toast: clamp(res.error || 'Invalid cookie', 40) };
             }
             try {
-              dshGo.refresh?.('gemini-web-console', scope);
+              child.dshGo.refresh?.('gemini-web-console', scope);
             } catch {}
             return {
               toast: clamp(`Signed in (${res.count} cookies)`, 40),
@@ -330,7 +331,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
       };
     }
 
-    dshGo.panel('gemini-web-console', {
+    child.dshGo.panel('gemini-web-console', {
       view,
       data: (_scope, emit) => {
         let alive = true;
@@ -408,7 +409,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
             pending: { label: 'Importing file...', timeoutMs: 15_000 },
             result: async () => {
               try {
-                const rawBytes = await dshGo.readPickedFile(handle);
+                const rawBytes = await child.dshGo.readPickedFile(handle);
                 const text = Buffer.isBuffer(rawBytes)
                   ? rawBytes.toString('utf8')
                   : new TextDecoder().decode(rawBytes);
