@@ -1,11 +1,14 @@
 /**
- * Native View v2 panel for the DSH Go Android app (`ctx.dshGo.panel`).
+ * Native View v2 panel & clipboard quick-import for the DSH Go Android app.
  *
- * Gives mobile users a clean native Gemini Web console right alongside
- * Antigravity, with live bridge status, account health, one-tap test /
- * install / restart, and one-tap jump to DSH Web for pasting cookies.
+ * Fully self-contained inside the mobile app — no need to jump to DSH Web:
+ * - Native Add Google Account form (paste Cookie / cURL / JSON directly)
+ * - Native Import Cookie File button (Android file picker via `pickFile`, up to 8 MiB)
+ * - 1-tap `GW Cookie` tool in the composer `+` menu (reads up to 16 KiB from clipboard)
+ * - Native Local / Remote connection form, model thinking default, Test / Restart / Install Bridge
  */
 
+import { parseGoogleCookieInput } from './cookies.mjs';
 import { CATALOG_MODELS } from './models.mjs';
 
 function clamp(text, max) {
@@ -13,10 +16,81 @@ function clamp(text, max) {
   return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}…`;
 }
 
+function readFormField(eventVal, fieldName, fallback) {
+  if (eventVal && typeof eventVal === 'object') {
+    const sources = [
+      eventVal.values,
+      eventVal.fields,
+      eventVal.data,
+      eventVal,
+    ];
+    for (const src of sources) {
+      if (!src || typeof src !== 'object') continue;
+      if (src[`data.${fieldName}`] !== undefined) return src[`data.${fieldName}`];
+      if (src[fieldName] !== undefined) return src[fieldName];
+    }
+  }
+  return fallback;
+}
+
 export function registerDshGoPanel(ctx, { configStore, bridge }) {
   ctx.inject(['dshGo'], (child) => {
-    const dshGo = child.get('dshGo') ?? child.dshGo;
+    const dshGo = child.get?.('dshGo') ?? child.dshGo;
     if (!dshGo || typeof dshGo.panel !== 'function') return;
+
+    // In-memory form drafts (never persisted as secrets to disk).
+    const draft = {
+      formLabel: 'Ultra Main',
+      formCookie: '',
+      formAuthuser: 0,
+      connMode: configStore.get().mode,
+      connRemoteUrl: configStore.get().remoteUrl,
+      connRemoteKey: '',
+      connRemoteAdmin: '',
+      connPort: String(configStore.get().port),
+      connProxy: configStore.get().proxyUrl,
+    };
+
+    async function importCookiePayload(raw, { label = 'Google Account', authuser = 0 } = {}) {
+      const parsed = parseGoogleCookieInput(raw);
+      if (!parsed.ok) {
+        return { ok: false, error: parsed.error };
+      }
+      const added = await bridge.addAccount({
+        label: String(label || 'Google Account').trim() || 'Google Account',
+        cookie: parsed.cookie,
+        authuser: Number(authuser) || 0,
+      });
+      if (!added.ok) {
+        return { ok: false, error: added.error || 'Failed to add account' };
+      }
+      return { ok: true, count: parsed.count, format: parsed.format, warnings: parsed.warnings };
+    }
+
+    // 1-tap clipboard import from composer `+` tools menu (supports up to 16 KiB clipboard!)
+    if (typeof dshGo.on === 'function') {
+      dshGo.on('import-gemini-cookie', (scope) => {
+        const clip = typeof scope?.clipboard === 'string' ? scope.clipboard.trim() : '';
+        if (!clip) {
+          return { toast: 'Clipboard is empty — copy cookie first' };
+        }
+        return {
+          pending: { label: 'Importing cookie...', timeoutMs: 15_000 },
+          result: async () => {
+            const res = await importCookiePayload(clip, { label: draft.formLabel, authuser: draft.formAuthuser });
+            if (!res.ok) {
+              return { toast: clamp(res.error || 'Invalid cookie', 40) };
+            }
+            try {
+              dshGo.refresh?.('gemini-web-console', scope);
+            } catch {}
+            return {
+              toast: clamp(`Signed in (${res.count} cookies)`, 40),
+            };
+          },
+        };
+      });
+    }
 
     async function buildSnapshot() {
       const cfg = configStore.publicView();
@@ -29,46 +103,210 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
       const statusText = health.reachable
         ? accts.enabled > 0
           ? `Connected · ${accts.enabled} account${accts.enabled === 1 ? '' : 's'} active`
-          : 'Connected · Sign in to add a Google account'
+          : 'Connected · Add a Google account below'
         : snap.binaryInstalled
-          ? `Offline (${clamp(health.error || snap.lastError || snap.state, 60)})`
+          ? `Offline (${clamp(health.error || snap.lastError || snap.state, 48)})`
           : 'Bridge not installed yet';
 
       const accountRows = accts.accounts.length > 0
         ? accts.accounts.map((a) => ({
             title: a.label || `Account #${a.id}`,
-            subtitle: `${a.health === 'ok' ? 'Healthy' : a.health === 'dead' ? 'Cookie expired — re-import' : a.status} · /u/${a.authuser ?? 0} · ${a.cookie_count ?? 0} cookies`,
+            subtitle: `${a.health === 'ok' ? 'Healthy' : a.health === 'dead' ? 'Expired — re-import' : a.status} · /u/${a.authuser ?? 0} · ${a.cookie_count ?? 0} cookies${a.has_osid ? ' · OSID' : ''}`,
+            tone: a.health === 'ok' ? 'good' : a.health === 'dead' ? 'bad' : 'warn',
+            action: { id: 'toggleAccount', args: { id: a.id } },
           }))
         : [{
             title: 'No Google accounts yet',
-            subtitle: 'Tap "Open Web Settings" to import your gemini.google.com cookies.',
+            subtitle: 'Use the form below, Import Cookie File, or + -> GW Cookie (clipboard).',
           }];
 
       const modelRows = CATALOG_MODELS.map((m) => ({
         title: m.name,
-        subtitle: `Thinking: ${m.efforts.length > 0 ? m.efforts.map((e) => e.name).join(' / ') : 'Normal'} · 1M context · Vision`,
+        subtitle: `Thinking: ${m.efforts.length > 0 ? m.efforts.map((e) => e.name).join(' / ') : 'Normal'} · 1M · Vision`,
       }));
 
       return {
         statusText,
-        modeLabel: cfg.mode === 'local' ? `Local (127.0.0.1:${cfg.port})` : `Remote (${cfg.remoteUrl || 'unset'})`,
-        binaryLabel: snap.binaryInstalled ? 'Installed' : 'Not installed',
-        accountCount: `${accts.enabled}/${accts.total} enabled`,
+        defaultEffort: cfg.defaultEffort || 'auto',
+        formLabel: draft.formLabel,
+        formCookie: draft.formCookie,
+        formAuthuser: draft.formAuthuser,
+        connMode: draft.connMode || cfg.mode,
+        connRemoteUrl: draft.connRemoteUrl,
+        connRemoteKey: draft.connRemoteKey,
+        connRemoteAdmin: draft.connRemoteAdmin,
+        connPort: draft.connPort,
+        connProxy: draft.connProxy,
         accountRows,
         modelRows,
         summaryItems: [
           { label: 'Status', value: statusText },
-          { label: 'Mode', value: cfg.mode === 'local' ? `Managed local (:${cfg.port})` : (cfg.remoteUrl || 'Remote (unset)') },
-          { label: 'Bridge binary', value: snap.binaryInstalled ? 'Ready' : 'Not installed' },
+          { label: 'Mode', value: cfg.mode === 'local' ? `Local (127.0.0.1:${cfg.port})` : (cfg.remoteUrl || 'Remote (unset)') },
+          { label: 'Bridge', value: snap.binaryInstalled ? 'Installed' : 'Not installed' },
           { label: 'Accounts', value: `${accts.enabled}/${accts.total} active` },
         ],
       };
     }
 
-    function view() {
+    function view(_scope, caps) {
+      const canPickFiles = Array.isArray(caps?.features) && caps.features.includes('files');
+
+      const accountQuickActions = [
+        ...(canPickFiles ? [{ label: 'Cookie File', action: 'pickCookieFile', icon: 'file' }] : []),
+        { label: 'Copy Login URL', action: 'copyLoginUrl', icon: 'copy' },
+        { label: 'Test', action: 'testBridge', icon: 'check' },
+        { label: 'Refresh', action: 'reload', icon: 'refresh' },
+      ];
+
+      const accountsTab = [
+        {
+          type: 'stack',
+          style: { card: 'surface', padding: 'M', gap: 'S' },
+          children: [
+            { type: 'text', text: 'Google Accounts (tap row to toggle)', style: { size: 'body', weight: 'semibold' } },
+            { type: 'list', items: { $: 'data.accountRows' } },
+          ],
+        },
+        {
+          type: 'actions',
+          items: accountQuickActions,
+        },
+        {
+          type: 'stack',
+          style: { card: 'surface', padding: 'M', gap: 'S' },
+          children: [
+            { type: 'text', text: 'Sign In (Paste Cookie / cURL / JSON)', style: { size: 'body', weight: 'semibold' } },
+            {
+              type: 'text',
+              text: 'For long cookies (>2000 chars), copy to clipboard and tap + -> Cookie in chat, or tap Cookie File above.',
+              tone: 'muted',
+            },
+            {
+              type: 'form',
+              submit: 'submitAddAccount',
+              submitLabel: 'Sign In Account',
+              children: [
+                {
+                  type: 'textField',
+                  label: 'Account label',
+                  bind: 'data.formLabel',
+                  placeholder: 'Ultra Main',
+                  onChange: 'onFormLabel',
+                },
+                {
+                  type: 'textField',
+                  label: 'Cookie / cURL / JSON',
+                  bind: 'data.formCookie',
+                  multiline: true,
+                  maxLines: 4,
+                  placeholder: 'Paste Cookie header or Cookie-Editor JSON',
+                  onChange: 'onFormCookie',
+                },
+                {
+                  type: 'stepper',
+                  label: 'Google slot (/u/N)',
+                  bind: 'data.formAuthuser',
+                  min: 0,
+                  max: 10,
+                  step: 1,
+                  onChange: 'onFormAuthuser',
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      const modelsTab = [
+        {
+          type: 'stack',
+          style: { card: 'surface', padding: 'M', gap: 'S' },
+          children: [
+            { type: 'text', text: 'Models & Thinking Levels', style: { size: 'body', weight: 'semibold' } },
+            { type: 'list', items: { $: 'data.modelRows' } },
+            {
+              type: 'segmented',
+              label: 'Default thinking effort',
+              bind: 'data.defaultEffort',
+              options: [
+                { value: 'auto', label: 'Auto' },
+                { value: 'off', label: 'Off' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'high', label: 'High' },
+              ],
+              onChange: 'setDefaultEffort',
+            },
+          ],
+        },
+      ];
+
+      const connectionTab = [
+        {
+          type: 'stack',
+          style: { card: 'surface', padding: 'M', gap: 'S' },
+          children: [
+            { type: 'text', text: 'Bridge Connection', style: { size: 'body', weight: 'semibold' } },
+            {
+              type: 'segmented',
+              label: 'Bridge mode',
+              bind: 'data.connMode',
+              options: [
+                { value: 'local', label: 'Managed Local' },
+                { value: 'remote', label: 'Remote URL' },
+              ],
+              onChange: 'onConnMode',
+            },
+            {
+              type: 'form',
+              submit: 'saveConnection',
+              submitLabel: 'Save Connection',
+              children: [
+                {
+                  type: 'textField',
+                  label: 'Remote bridge URL (Remote mode)',
+                  bind: 'data.connRemoteUrl',
+                  placeholder: 'https://your-bridge.example',
+                  onChange: 'onConnRemoteUrl',
+                },
+                {
+                  type: 'textField',
+                  label: 'Remote API key (optional)',
+                  bind: 'data.connRemoteKey',
+                  placeholder: 'sk-... (leave blank to keep)',
+                  onChange: 'onConnRemoteKey',
+                },
+                {
+                  type: 'textField',
+                  label: 'Local port (Local mode)',
+                  bind: 'data.connPort',
+                  placeholder: '18083',
+                  onChange: 'onConnPort',
+                },
+                {
+                  type: 'textField',
+                  label: 'HTTP proxy (optional)',
+                  bind: 'data.connProxy',
+                  placeholder: 'http://127.0.0.1:7890',
+                  onChange: 'onConnProxy',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'actions',
+          items: [
+            { label: 'Restart Bridge', action: 'restartBridge', icon: 'refresh' },
+            { label: 'Install Bridge', action: 'installBridge', icon: 'download' },
+            { label: 'Copy Bridge URL', action: 'copyBridgeUrl', icon: 'copy' },
+            { label: 'Copy Admin Token', action: 'copyAdminToken', icon: 'copy' },
+          ],
+        },
+      ];
+
       return {
         v: 2,
-        accent: 'blue',
+        accent: 'app',
         type: 'stack',
         title: 'Gemini Web',
         style: { gap: 'M' },
@@ -77,40 +315,15 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
             type: 'stack',
             style: { card: 'surface', padding: 'M', gap: 'S' },
             children: [
-              {
-                type: 'text',
-                text: 'Gemini Web Quota Lane',
-                style: { size: 'title', weight: 'semibold' },
-              },
-              {
-                type: 'keyValue',
-                items: { $: 'data.summaryItems' },
-              },
+              { type: 'keyValue', items: { $: 'data.summaryItems' } },
             ],
           },
           {
-            type: 'actions',
+            type: 'tabs',
             items: [
-              { label: 'Open Web Settings', action: 'openWeb', icon: 'web' },
-              { label: 'Test', action: 'testBridge', icon: 'check' },
-              { label: 'Restart Bridge', action: 'restartBridge', icon: 'refresh' },
-              { label: 'Install Bridge', action: 'installBridge', icon: 'download' },
-            ],
-          },
-          {
-            type: 'stack',
-            style: { card: 'surface', padding: 'M', gap: 'S' },
-            children: [
-              { type: 'text', text: 'Google Accounts', style: { size: 'body', weight: 'semibold' } },
-              { type: 'list', items: { $: 'data.accountRows' } },
-            ],
-          },
-          {
-            type: 'stack',
-            style: { card: 'surface', padding: 'M', gap: 'S' },
-            children: [
-              { type: 'text', text: 'Models & Thinking Levels', style: { size: 'body', weight: 'semibold' } },
-              { type: 'list', items: { $: 'data.modelRows' } },
+              { label: 'Accounts', children: accountsTab },
+              { label: 'Models', children: modelsTab },
+              { label: 'Connection', children: connectionTab },
             ],
           },
         ],
@@ -137,44 +350,202 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
         };
       },
       actions: {
-        openWeb: () => ({
-          open: 'web',
-          toast: 'Opening DSH Web Settings',
+        reload: async () => ({
+          refresh: true,
+          patch: await buildSnapshot(),
         }),
+
+        onFormLabel: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.formLabel = event.value.value;
+          return {};
+        },
+        onFormCookie: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.formCookie = event.value.value;
+          return {};
+        },
+        onFormAuthuser: (_scope, event) => {
+          const n = Number(event?.value?.value);
+          if (Number.isFinite(n)) draft.formAuthuser = Math.max(0, Math.min(10, Math.trunc(n)));
+          return {};
+        },
+
+        submitAddAccount: (_scope, event) => {
+          const label = String(readFormField(event?.value, 'formLabel', draft.formLabel) ?? 'Ultra Main');
+          const cookie = String(readFormField(event?.value, 'formCookie', draft.formCookie) ?? '');
+          const authuser = Number(readFormField(event?.value, 'formAuthuser', draft.formAuthuser) ?? 0);
+          if (!cookie.trim()) {
+            return { toast: 'Paste a cookie first' };
+          }
+          return {
+            pending: { label: 'Signing in...', timeoutMs: 15_000 },
+            result: async () => {
+              const res = await importCookiePayload(cookie, { label, authuser });
+              if (!res.ok) {
+                return { toast: clamp(res.error || 'Import failed', 40) };
+              }
+              draft.formCookie = '';
+              return {
+                patch: await buildSnapshot(),
+                toast: clamp(`Signed in (${res.count} cookies)`, 40),
+              };
+            },
+          };
+        },
+
+        pickCookieFile: () => ({
+          type: 'pickFile',
+          action: 'onCookieFilePicked',
+          maxFiles: 1,
+        }),
+
+        onCookieFilePicked: (_scope, event) => {
+          const val = event?.value;
+          if (!val || val.status !== 'selected' || !Array.isArray(val.files) || val.files.length === 0) {
+            return val?.status === 'cancelled' ? {} : { toast: 'File pick failed' };
+          }
+          const handle = val.files[0].handle;
+          return {
+            pending: { label: 'Importing file...', timeoutMs: 15_000 },
+            result: async () => {
+              try {
+                const rawBytes = await dshGo.readPickedFile(handle);
+                const text = Buffer.isBuffer(rawBytes)
+                  ? rawBytes.toString('utf8')
+                  : new TextDecoder().decode(rawBytes);
+                const res = await importCookiePayload(text, { label: draft.formLabel, authuser: draft.formAuthuser });
+                if (!res.ok) return { toast: clamp(res.error || 'Invalid cookie file', 40) };
+                return {
+                  patch: await buildSnapshot(),
+                  toast: clamp(`Signed in (${res.count} cookies)`, 40),
+                };
+              } catch (err) {
+                return { toast: clamp(err instanceof Error ? err.message : 'Read file failed', 40) };
+              }
+            },
+          };
+        },
+
+        toggleAccount: (_scope, event) => {
+          const id = event?.value?.id;
+          if (id === undefined || id === null) return {};
+          return {
+            pending: { label: 'Updating...', timeoutMs: 10_000 },
+            result: async () => {
+              const res = await bridge.toggleAccount(id);
+              return {
+                patch: await buildSnapshot(),
+                toast: res.ok ? 'Account toggled' : clamp(res.error || 'Toggle failed', 40),
+              };
+            },
+          };
+        },
+
+        copyLoginUrl: () => ({
+          copy: 'https://gemini.google.com/app',
+          toast: 'Copied — paste in Firefox',
+        }),
+
+        setDefaultEffort: async (_scope, event) => {
+          const val = String(event?.value?.value ?? 'auto').toLowerCase();
+          configStore.update({ defaultEffort: val === 'auto' ? '' : val });
+          return {
+            patch: await buildSnapshot(),
+            toast: `Default effort: ${val}`,
+          };
+        },
+
+        onConnMode: (_scope, event) => {
+          const v = event?.value?.value;
+          if (v === 'local' || v === 'remote') draft.connMode = v;
+          return {};
+        },
+        onConnRemoteUrl: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.connRemoteUrl = event.value.value;
+          return {};
+        },
+        onConnRemoteKey: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.connRemoteKey = event.value.value;
+          return {};
+        },
+        onConnPort: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.connPort = event.value.value;
+          return {};
+        },
+        onConnProxy: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.connProxy = event.value.value;
+          return {};
+        },
+
+        saveConnection: (_scope, event) => {
+          const mode = readFormField(event?.value, 'connMode', draft.connMode) === 'remote' ? 'remote' : 'local';
+          const remoteUrl = String(readFormField(event?.value, 'connRemoteUrl', draft.connRemoteUrl) ?? '').trim();
+          const remoteKey = String(readFormField(event?.value, 'connRemoteKey', draft.connRemoteKey) ?? '').trim();
+          const port = Number(readFormField(event?.value, 'connPort', draft.connPort)) || 18083;
+          const proxyUrl = String(readFormField(event?.value, 'connProxy', draft.connProxy) ?? '').trim();
+
+          return {
+            pending: { label: 'Saving...', timeoutMs: 15_000 },
+            result: async () => {
+              const patch = { mode, port, proxyUrl, remoteUrl };
+              if (remoteKey) patch.remoteApiKey = remoteKey;
+              const next = configStore.update(patch);
+              draft.connRemoteKey = '';
+              if (next.mode === 'local') await bridge.restart();
+              else await bridge.stop();
+              return {
+                patch: await buildSnapshot(),
+                toast: `Saved (${next.mode})`,
+              };
+            },
+          };
+        },
+
+        copyBridgeUrl: () => {
+          const url = bridge.activeConnection().baseUrl || '';
+          return url ? { copy: url, toast: 'Bridge URL copied' } : { toast: 'Bridge URL not set' };
+        },
+
+        copyAdminToken: () => {
+          const tok = bridge.activeConnection().adminToken || '';
+          return tok ? { copy: tok, toast: 'Admin token copied' } : { toast: 'No admin token set' };
+        },
+
         testBridge: () => ({
-          pending: { label: 'Testing Gemini Web...', timeoutMs: 30_000 },
+          pending: { label: 'Testing...', timeoutMs: 30_000 },
           result: async () => {
             const res = await bridge.testConnection();
             return {
               patch: await buildSnapshot(),
-              toast: clamp(res.ok ? 'Gemini Web reachable' : (res.error || 'Test failed'), 48),
+              toast: clamp(res.ok ? 'Gemini Web reachable' : (res.error || 'Test failed'), 40),
             };
           },
         }),
+
         restartBridge: () => ({
-          pending: { label: 'Restarting bridge...', timeoutMs: 15_000 },
+          pending: { label: 'Restarting...', timeoutMs: 15_000 },
           result: async () => {
             const res = await bridge.restart();
             return {
               patch: await buildSnapshot(),
-              toast: clamp(res.ok ? 'Bridge restarted' : (res.error || 'Restart failed'), 48),
+              toast: clamp(res.ok ? 'Bridge restarted' : (res.error || 'Restart failed'), 40),
             };
           },
         }),
+
         installBridge: () => ({
-          pending: { label: 'Downloading bridge...', timeoutMs: 60_000 },
+          pending: { label: 'Downloading...', timeoutMs: 60_000 },
           result: async () => {
             try {
               await bridge.installBinary();
               const res = await bridge.start({ allowDownload: false });
               return {
                 patch: await buildSnapshot(),
-                toast: clamp(res.ok ? 'Bridge installed & running' : (res.error || 'Start failed'), 48),
+                toast: clamp(res.ok ? 'Bridge installed & running' : (res.error || 'Start failed'), 40),
               };
             } catch (err) {
               return {
                 patch: await buildSnapshot(),
-                toast: clamp(err instanceof Error ? err.message : String(err), 48),
+                toast: clamp(err instanceof Error ? err.message : String(err), 40),
               };
             }
           },
