@@ -23,10 +23,11 @@ Because `gemini.google.com` does not offer an OAuth API, signing in uses your br
 3. On the **Accounts** tab, tap **Copy Login URL**, paste `https://gemini.google.com/app` into **Firefox**, and sign into your Google Ultra/Pro account. *(Do not tap a raw Gemini link directly if Android hijacks it into the native Gemini app.)*
 4. Export your cookies in Firefox using **Cookie-Editor** (or **Get cookies.txt LOCALLY**):
    - *Android Firefox tip:* If tapping Cookie-Editor does nothing, open Firefox `⋮ -> Extensions -> Cookie-Editor -> Permissions`, enable **Access your data for all websites**, **force-close and reopen Firefox**, reload `gemini.google.com/app`, then tap Cookie-Editor again.
-5. Import your cookies into DSH Go using **whichever method matches your export**:
-   - **Full Cookie-Editor JSON (recommended — 1 tap, up to 16 KB):** Copy the JSON in Firefox, return to DSH Go chat, and tap the **`GW Cookie`** button above the input box (or **`+` -> `Cookie`**). You can also paste the JSON into the chat box (without sending) and tap **`GW Cookie`**.
+5. Import your cookies into DSH Go with **no length limit** (pick any):
+   - **Full Cookie-Editor JSON (recommended — 1 tap, up to 16 KB):** Copy the JSON in Firefox (~8 KB), return to DSH Go chat, and tap the **`GW Cookie`** button above the input box (or **`+` -> `Cookie`**). You can also paste the JSON into the chat box (without sending) and tap **`GW Cookie`**.
    - **Exported `.json` or `cookies.txt` file (up to 8 MB):** Save the export to Downloads, open the **Gemini Web** panel, and tap **Cookie File**.
-   - **Direct paste box inside the panel (DSH Go hard limit: 2,000 chars):** DSH Go caps native panel text fields at 2,000 characters, which truncates full Cookie-Editor JSON. Only use the panel box for **Export -> Header String** or short key cookies (`__Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...`).
+   - **Unlimited slash command:** Paste the full export after `/gemini-web login ` in any chat.
+   - **Manual 3-cookie entry inside the panel:** Expand *"Or enter 3 key cookies manually"* and paste just `__Secure-1PSID`, `__Secure-1PSIDTS`, and `OSID` (~80–160 chars each — never hits DSH Go's 2,000-char text field limit).
 6. Pick any model under **Gemini Web** in the model picker and select its thinking level.
 
 ### Option B — DSH Web / Desktop
@@ -57,6 +58,7 @@ If you already run `gemini-web2api-go` on a server/VM (already signed in), open 
 Use `/gemini-web` in any conversation:
 
 - `/gemini-web status` — bridge health, mode, and active accounts
+- `/gemini-web login <cookie-json-or-header>` — sign in with full Cookie-Editor JSON, Header String, or cURL (no length limit)
 - `/gemini-web accounts` — list signed-in Google accounts
 - `/gemini-web models` — show models and thinking levels
 - `/gemini-web test` — run a live connectivity test

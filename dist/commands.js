@@ -3,6 +3,7 @@
  * bridge control directly from any DSH conversation.
  */
 
+import { parseGoogleCookieInput } from './cookies.js';
 import { CATALOG_MODELS } from './models.js';
 
 export function registerGeminiWebCommand(ctx, { configStore, bridge }) {
@@ -18,17 +19,39 @@ export function registerGeminiWebCommand(ctx, { configStore, bridge }) {
           : '';
       const [sub = 'status'] = text.split(/\s+/).filter(Boolean);
       const cmd = sub.toLowerCase();
+      const rest = text.slice(sub.length).trim();
 
       if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
         return [
           '**Gemini Web (`/gemini-web`)**',
           '- `/gemini-web status` — bridge health, mode, and active account count',
+          '- `/gemini-web login <cookie-json-or-header>` — sign in with full Cookie-Editor JSON, Header String, or cURL (no length limit)',
           '- `/gemini-web accounts` — list configured Google cookie accounts',
           '- `/gemini-web models` — list advertised models and thinking levels',
           '- `/gemini-web test` — run a live bridge connectivity test',
           '- `/gemini-web install` — download and start the managed local bridge binary',
           '- `/gemini-web restart` — restart the managed local bridge',
         ].join('\n');
+      }
+
+      if (cmd === 'login' || cmd === 'add') {
+        if (!rest) {
+          return 'Usage: `/gemini-web login <Cookie-Editor JSON, Cookie header, or Copy-as-cURL>`\n*(Tip: on DSH Go Android, tapping the **GW Cookie** button above the chat box imports straight from your clipboard up to 16 KB without leaving cookies in chat history.)*';
+        }
+        const parsed = parseGoogleCookieInput(rest);
+        if (!parsed.ok) {
+          return `Could not parse cookies: ${parsed.error}`;
+        }
+        const added = await bridge.addAccount({
+          label: 'Google Account',
+          cookie: parsed.cookie,
+          authuser: 0,
+        });
+        if (!added.ok) {
+          return `Failed to add account: ${added.error || 'bridge error'}`;
+        }
+        const warnLine = parsed.warnings.length > 0 ? `\nWarnings:\n${parsed.warnings.map((w) => `- ${w}`).join('\n')}` : '';
+        return `Signed in to **Gemini Web** (${parsed.count} cookies via \`${parsed.format}\`, account #${added.data?.id ?? '?'}). Pick any **Gemini Web** model in the model picker to start chatting.${warnLine}`;
       }
 
       if (cmd === 'models') {

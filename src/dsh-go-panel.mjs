@@ -42,7 +42,9 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
     // In-memory form drafts (never persisted as secrets to disk).
     const draft = {
       formLabel: 'Ultra Main',
-      formCookie: '',
+      formPsid: '',
+      formPsidts: '',
+      formOsid: '',
       formAuthuser: 0,
       connMode: configStore.get().mode,
       connRemoteUrl: configStore.get().remoteUrl,
@@ -143,7 +145,9 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
         statusText,
         defaultEffort: cfg.defaultEffort || 'auto',
         formLabel: draft.formLabel,
-        formCookie: draft.formCookie,
+        formPsid: draft.formPsid,
+        formPsidts: draft.formPsidts,
+        formOsid: draft.formOsid,
         formAuthuser: draft.formAuthuser,
         connMode: draft.connMode || cfg.mode,
         connRemoteUrl: draft.connRemoteUrl,
@@ -166,7 +170,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
       const canPickFiles = Array.isArray(caps?.features) && caps.features.includes('files');
 
       const accountQuickActions = [
-        ...(canPickFiles ? [{ label: 'Cookie File', action: 'pickCookieFile', icon: 'file' }] : []),
+        ...(canPickFiles ? [{ label: 'Cookie File', action: 'pickCookieFile', icon: 'file', style: 'primary' }] : []),
         { label: 'Copy Login URL', action: 'copyLoginUrl', icon: 'copy' },
         { label: 'Test', action: 'testBridge', icon: 'check' },
         { label: 'Refresh', action: 'reload', icon: 'refresh' },
@@ -189,38 +193,38 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           type: 'stack',
           style: { card: 'surface', padding: 'M', gap: 'S' },
           children: [
-            { type: 'text', text: 'Fastest Sign-In (Android — 1 Tap, Full JSON)', style: { size: 'body', weight: 'semibold' } },
+            { type: 'text', text: 'Sign In — Full Cookie Export (No 2,000-Char Limit)', style: { size: 'body', weight: 'semibold' } },
             {
               type: 'steps',
               items: [
                 {
-                  label: '1. Paste URL into Firefox (do not tap a link)',
+                  label: '1. Sign in via Firefox',
                   status: 'current',
-                  detail: 'Tap "Copy Login URL" above, paste into Firefox address bar, and sign into Gemini. (Tapping a Gemini link on Android opens the Gemini app instead of Firefox.)',
+                  detail: 'Tap "Copy Login URL" above, paste into Firefox address bar, and sign into Gemini. (Android redirects raw Gemini links into the Gemini app.)',
                 },
                 {
                   label: '2. Export JSON in Cookie-Editor',
                   status: 'todo',
-                  detail: 'Tap Cookie-Editor -> Export -> JSON (copies to clipboard). If Cookie-Editor does nothing on Firefox Android: enable Permissions -> "Access your data for all websites", force-close & reopen Firefox, then reload Gemini.',
+                  detail: 'Tap Cookie-Editor -> Export -> JSON (copies full ~8 KB export). If Cookie-Editor does nothing on Firefox Android: enable Permissions -> "Access your data for all websites", force-close & reopen Firefox, reload Gemini.',
                 },
                 {
-                  label: '3. Tap "GW Cookie" in chat (1 tap — up to 16 KB)',
+                  label: '3. Import in 1 tap (choose any)',
                   status: 'todo',
-                  detail: 'Go back to chat and tap the "GW Cookie" button above the input box (or "+" -> "Cookie"). It imports your full JSON straight from clipboard — or paste into the chat box first and tap "GW Cookie". For files up to 8 MB, tap "Cookie File" above.',
+                  detail: 'Clipboard (up to 16 KB): return to chat and tap "GW Cookie" above the input box (or "+" -> "Cookie"). File (up to 8 MB): tap "Cookie File" above. Unlimited chat command: /gemini-web login <paste>.',
                 },
               ],
             },
           ],
         },
         {
-          type: 'stack',
-          style: { card: 'surface', padding: 'M', gap: 'S' },
+          type: 'collapsible',
+          label: 'Or enter 3 key cookies manually (~150 chars each)',
+          expanded: false,
           children: [
-            { type: 'text', text: 'Short Paste Box (DSH Go limit: 2,000 chars)', style: { size: 'body', weight: 'semibold' } },
             {
-              type: 'callout',
-              tone: 'warn',
-              text: 'DSH Go caps native panel text boxes at 2,000 chars, which cuts off full Cookie-Editor JSON. For full JSON, use the "GW Cookie" button in chat (16 KB) or "Cookie File" (8 MB). Only use this box for Export -> Header String or short key cookies.',
+              type: 'text',
+              text: 'In Cookie-Editor, copy just the Value of these 3 cookies (each is ~80-160 chars, so they never hit mobile text limits):',
+              tone: 'muted',
             },
             {
               type: 'form',
@@ -237,13 +241,27 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                 },
                 {
                   type: 'textField',
-                  label: 'Short Cookie / Header String (max 2,000 chars)',
-                  bind: 'data.formCookie',
-                  multiline: true,
-                  maxLines: 6,
-                  maxLength: 2000,
-                  placeholder: 'Header String or __Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...',
-                  onChange: 'onFormCookie',
+                  label: '__Secure-1PSID (required)',
+                  bind: 'data.formPsid',
+                  maxLength: 512,
+                  placeholder: 'g.a000...',
+                  onChange: 'onFormPsid',
+                },
+                {
+                  type: 'textField',
+                  label: '__Secure-1PSIDTS (recommended)',
+                  bind: 'data.formPsidts',
+                  maxLength: 512,
+                  placeholder: 'sidts-...',
+                  onChange: 'onFormPsidts',
+                },
+                {
+                  type: 'textField',
+                  label: 'OSID (required for Paid / Ultra)',
+                  bind: 'data.formOsid',
+                  maxLength: 512,
+                  placeholder: 'g.a000...',
+                  onChange: 'onFormOsid',
                 },
                 {
                   type: 'stepper',
@@ -406,8 +424,16 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           if (typeof event?.value?.value === 'string') draft.formLabel = event.value.value;
           return {};
         },
-        onFormCookie: (_scope, event) => {
-          if (typeof event?.value?.value === 'string') draft.formCookie = event.value.value;
+        onFormPsid: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.formPsid = event.value.value;
+          return {};
+        },
+        onFormPsidts: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.formPsidts = event.value.value;
+          return {};
+        },
+        onFormOsid: (_scope, event) => {
+          if (typeof event?.value?.value === 'string') draft.formOsid = event.value.value;
           return {};
         },
         onFormAuthuser: (_scope, event) => {
@@ -418,11 +444,18 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
 
         submitAddAccount: (_scope, event) => {
           const label = String(readFormField(event?.value, 'formLabel', draft.formLabel) ?? 'Ultra Main');
-          const cookie = String(readFormField(event?.value, 'formCookie', draft.formCookie) ?? '');
+          const cleanVal = (raw, key) => String(raw ?? '').trim().replace(new RegExp(`^${key}=`, 'i'), '').replace(/;$/, '').trim();
+          const psid = cleanVal(readFormField(event?.value, 'formPsid', draft.formPsid), '__Secure-1PSID');
+          const psidts = cleanVal(readFormField(event?.value, 'formPsidts', draft.formPsidts), '__Secure-1PSIDTS');
+          const osid = cleanVal(readFormField(event?.value, 'formOsid', draft.formOsid), 'OSID');
           const authuser = Number(readFormField(event?.value, 'formAuthuser', draft.formAuthuser) ?? 0);
-          if (!cookie.trim()) {
-            return { toast: 'Paste a cookie first' };
+          if (!psid) {
+            return { toast: 'Enter __Secure-1PSID (or tap GW Cookie)' };
           }
+          const parts = [`__Secure-1PSID=${psid}`];
+          if (psidts) parts.push(`__Secure-1PSIDTS=${psidts}`);
+          if (osid) parts.push(`OSID=${osid}`);
+          const cookie = parts.join('; ');
           return {
             pending: { label: 'Signing in...', timeoutMs: 15_000 },
             result: async () => {
@@ -430,7 +463,9 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
               if (!res.ok) {
                 return { toast: clamp(res.error || 'Import failed', 40) };
               }
-              draft.formCookie = '';
+              draft.formPsid = '';
+              draft.formPsidts = '';
+              draft.formOsid = '';
               return {
                 patch: await buildSnapshot(),
                 toast: clamp(`Signed in (${res.count} cookies)`, 40),
