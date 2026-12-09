@@ -118,7 +118,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           }))
         : [{
             title: 'No Google accounts yet',
-            subtitle: 'Use the form below, Import Cookie File, or + -> GW Cookie (clipboard).',
+            subtitle: 'Follow the 3 steps below: easiest is Copy JSON -> chat + -> Cookie (1-tap, up to 16 KB).',
           }];
 
       const modelRows = CATALOG_MODELS.map((m) => ({
@@ -176,11 +176,38 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           type: 'stack',
           style: { card: 'surface', padding: 'M', gap: 'S' },
           children: [
-            { type: 'text', text: 'Sign In (Paste Cookie / cURL / JSON)', style: { size: 'body', weight: 'semibold' } },
+            { type: 'text', text: 'How to Sign In (Android / Mobile)', style: { size: 'body', weight: 'semibold' } },
             {
-              type: 'text',
-              text: 'For long cookies (>2000 chars), copy to clipboard and tap + -> Cookie in chat, or tap Cookie File above.',
-              tone: 'muted',
+              type: 'steps',
+              items: [
+                {
+                  label: '1. Sign in via Firefox',
+                  status: 'current',
+                  detail: 'Tap "Copy Login URL" above, paste it in Firefox, and sign into gemini.google.com/app.',
+                },
+                {
+                  label: '2. Export cookies in Cookie-Editor',
+                  status: 'todo',
+                  detail: 'Tap Export -> JSON (or Header String). If Cookie-Editor does nothing on Android: open Firefox Extensions -> Cookie-Editor -> Permissions -> enable "Access your data for all websites", force-close & reopen Firefox, then reload Gemini.',
+                },
+                {
+                  label: '3. Import into DSH Go (pick one)',
+                  status: 'todo',
+                  detail: 'Best for full JSON (up to 16 KB): go back to chat and tap "+" -> "Cookie" (1-tap clipboard import). Or save as .json/.txt and tap "Cookie File" above (up to 8 MB). The paste box below accepts up to 2,000 chars (use Header String there).',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'stack',
+          style: { card: 'surface', padding: 'M', gap: 'S' },
+          children: [
+            { type: 'text', text: 'Direct Paste (<= 2,000 chars)', style: { size: 'body', weight: 'semibold' } },
+            {
+              type: 'callout',
+              tone: 'info',
+              text: 'DSH Go limits native text boxes to 2,000 chars. Use Export -> Header String here — for full Cookie-Editor JSON (>2,000 chars), copy it and tap "+" -> "Cookie" in chat (16 KB limit) or use "Cookie File" above.',
             },
             {
               type: 'form',
@@ -191,16 +218,18 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                   type: 'textField',
                   label: 'Account label',
                   bind: 'data.formLabel',
+                  maxLength: 64,
                   placeholder: 'Ultra Main',
                   onChange: 'onFormLabel',
                 },
                 {
                   type: 'textField',
-                  label: 'Cookie / cURL / JSON',
+                  label: 'Header String / short Cookie (max 2,000 chars)',
                   bind: 'data.formCookie',
                   multiline: true,
-                  maxLines: 4,
-                  placeholder: 'Paste Cookie header or Cookie-Editor JSON',
+                  maxLines: 6,
+                  maxLength: 2000,
+                  placeholder: 'Paste Cookie-Editor Header String (or __Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...)',
                   onChange: 'onFormCookie',
                 },
                 {
@@ -266,6 +295,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                   type: 'textField',
                   label: 'Remote bridge URL (Remote mode)',
                   bind: 'data.connRemoteUrl',
+                  maxLength: 512,
                   placeholder: 'https://your-bridge.example',
                   onChange: 'onConnRemoteUrl',
                 },
@@ -273,6 +303,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                   type: 'textField',
                   label: 'Remote API key (optional)',
                   bind: 'data.connRemoteKey',
+                  maxLength: 512,
                   placeholder: 'sk-... (leave blank to keep)',
                   onChange: 'onConnRemoteKey',
                 },
@@ -280,6 +311,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                   type: 'textField',
                   label: 'Local port (Local mode)',
                   bind: 'data.connPort',
+                  maxLength: 10,
                   placeholder: '18083',
                   onChange: 'onConnPort',
                 },
@@ -287,6 +319,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                   type: 'textField',
                   label: 'HTTP proxy (optional)',
                   bind: 'data.connProxy',
+                  maxLength: 512,
                   placeholder: 'http://127.0.0.1:7890',
                   onChange: 'onConnProxy',
                 },

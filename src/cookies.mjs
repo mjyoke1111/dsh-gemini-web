@@ -106,6 +106,57 @@ function extractFromJson(input) {
   return null;
 }
 
+function extractFromTruncatedJson(input) {
+  const trimmed = input.trim();
+  if (!trimmed.startsWith('[')) return null;
+  const map = new Map();
+  const ranks = new Map();
+  // Scan complete top-level {...} cookie objects before the truncation point.
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let objStart = -1;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0 && objStart !== -1) {
+        try {
+          const item = JSON.parse(trimmed.slice(objStart, i + 1));
+          if (item && typeof item === 'object' && typeof item.name === 'string' && typeof item.value === 'string') {
+            const rank = geminiDomainRank(item.domain);
+            if (rank > 0) {
+              const name = item.name.trim();
+              const value = item.value.trim();
+              if (name && value && rank >= (ranks.get(name) ?? 0)) {
+                map.set(name, value);
+                ranks.set(name, rank);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed fragment
+        }
+        objStart = -1;
+      }
+    }
+  }
+  return map;
+}
+
 function extractFromNetscape(input) {
   const lines = input.split(/\r?\n/);
   const map = new Map();
@@ -173,11 +224,20 @@ export function parseGoogleCookieInput(raw) {
     pairs = extractFromJson(input);
     if (pairs && pairs.size > 0) format = 'json';
   }
+  let lookedLikeTruncatedJson = false;
+  if (!pairs && input.startsWith('[')) {
+    const partial = extractFromTruncatedJson(input);
+    lookedLikeTruncatedJson = true;
+    if (partial && partial.size > 0) {
+      pairs = partial;
+      format = 'json-partial';
+    }
+  }
   if (!pairs) {
     pairs = extractFromNetscape(input);
     if (pairs && pairs.size > 0) format = 'netscape';
   }
-  if (!pairs) {
+  if (!pairs && !lookedLikeTruncatedJson) {
     const stripped = input.replace(/^cookie:\s*/i, '').replace(/^['"]|['"]$/g, '').trim();
     pairs = parseCookiePairs(stripped);
     format = 'header';
@@ -187,12 +247,14 @@ export function parseGoogleCookieInput(raw) {
     return {
       ok: false,
       cookie: '',
-      format,
+      format: lookedLikeTruncatedJson ? 'json-partial' : format,
       count: 0,
       keyCookies: [],
       missingImportant: [...IMPORTANT_COOKIE_KEYS],
       warnings: [],
-      error: 'No valid cookies found. Copy the Cookie header or "Copy as cURL" from a signed-in gemini.google.com request.',
+      error: lookedLikeTruncatedJson
+        ? 'Cookie JSON looks truncated (mobile text boxes cap at 2,000 chars). Copy the JSON and tap + -> Cookie in chat (16 KB), use Cookie File, or Export -> Header String.'
+        : 'No valid cookies found. Copy the Cookie header, Export -> JSON, or "Copy as cURL" from a signed-in gemini.google.com tab.',
     };
   }
 
@@ -209,7 +271,9 @@ export function parseGoogleCookieInput(raw) {
       keyCookies,
       missingImportant,
       warnings: [],
-      error: 'Missing __Secure-1PSID cookie. Make sure you are signed into gemini.google.com and copied the full Cookie header (including HttpOnly cookies via DevTools Network tab or the browser extension).',
+      error: lookedLikeTruncatedJson
+        ? 'Cookie JSON was truncated before __Secure-1PSID (mobile text boxes cap at 2,000 chars). Copy the full JSON and tap + -> Cookie in chat (16 KB), use Cookie File, or Export -> Header String.'
+        : 'Missing __Secure-1PSID cookie. Make sure you are signed into gemini.google.com and copied the full Cookie header or Cookie-Editor JSON (including HttpOnly cookies).',
     };
   }
 

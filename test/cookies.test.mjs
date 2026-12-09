@@ -81,3 +81,23 @@ test('rejects input missing __Secure-1PSID and warns when OSID is absent', () =>
   assert.equal(partial.ok, true);
   assert.equal(partial.warnings.length, 2);
 });
+
+test('recovers key cookies from truncated JSON or gives actionable truncation guidance', () => {
+  const truncatedWithKeys =
+    '[{"domain":".google.com","name":"__Secure-1PSID","value":"p_trunc"},' +
+    '{"domain":".google.com","name":"__Secure-1PSIDTS","value":"ts_trunc"},' +
+    '{"domain":"gemini.google.com","name":"OSID","value":"os_trunc"},' +
+    '{"domain":".google.com","name":"NID","value":"cut_off_here';
+  const ok = parseGoogleCookieInput(truncatedWithKeys);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.format, 'json-partial');
+  assert.match(ok.cookie, /__Secure-1PSID=p_trunc/);
+  assert.match(ok.cookie, /OSID=os_trunc/);
+
+  const truncatedWithoutKeys =
+    '[{"domain":".google.com","name":"NID","value":"abc"},{"domain":".google.com","name":"AEC","value":"cut';
+  const err = parseGoogleCookieInput(truncatedWithoutKeys);
+  assert.equal(err.ok, false);
+  assert.match(err.error, /truncated/i);
+  assert.match(err.error, /\+ -> Cookie/i);
+});

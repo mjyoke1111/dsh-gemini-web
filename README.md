@@ -14,14 +14,33 @@ Restart DSH (or reload plugins). The **Gemini Web** provider and its built-in **
 
 ## Sign in & use
 
-1. Open **Settings -> Gemini Web** (or tap the **Gemini Web** pill in the chat header).
-2. In **Managed Local** mode (default), click **Install & Start Bridge** once — the plugin downloads the SHA256-verified `gemini-web2api-go` binary for your platform from GitHub Releases and runs it on `127.0.0.1` automatically.
-3. Click **+ Add Google Account** and sign in using either:
-   - **Paste Cookie / Copy-as-cURL** (supports raw `Cookie:` headers, DevTools `Copy as cURL`, Cookie-Editor JSON, or Netscape `cookies.txt` — Firefox is recommended because Chrome device-bound cookies expire faster), or
-   - **Browser Extension** (load the bundled `extension/` folder in Firefox or Chrome and paste the Server URL + Admin Token shown in the console for 1-click sync).
-4. Pick any model under **Gemini Web** in DSH's model picker and select its thinking level.
+Because `gemini.google.com` does not offer an OAuth API, signing in uses your browser's Google session cookies (`__Secure-1PSID`, `__Secure-1PSIDTS`, and `OSID`). **Firefox** is recommended because Chrome device-bound cookies expire faster.
 
-*(Optional: if you prefer running the Go bridge on a remote server/VM, switch **Connection -> Bridge mode** to **Remote URL** and enter your server URL + API key.)*
+### Option A — DSH Go (Android / Mobile native app)
+
+1. Tap the **Gemini Web** capsule above the chat composer (or open **All features -> Plugins -> Gemini Web**).
+2. On first run, open the **Connection** tab and tap **Install Bridge** once — this downloads the SHA256-verified `gemini-web2api-go` binary for your architecture and starts it locally on `127.0.0.1:18083`.
+3. On the **Accounts** tab, tap **Copy Login URL**, paste `https://gemini.google.com/app` into **Firefox**, and sign into your Google Ultra/Pro account. *(Do not tap a raw Gemini link directly if Android hijacks it into the native Gemini app.)*
+4. Export your cookies in Firefox using **Cookie-Editor** (or **Get cookies.txt LOCALLY**):
+   - *Android Firefox tip:* If tapping Cookie-Editor does nothing, open Firefox `⋮ -> Extensions -> Cookie-Editor -> Permissions`, enable **Access your data for all websites**, **force-close and reopen Firefox**, reload `gemini.google.com/app`, then tap Cookie-Editor again.
+5. Import your cookies into DSH Go using **whichever method matches your export**:
+   - **Full Cookie-Editor JSON (recommended — 1 tap, up to 16 KB):** Copy the JSON in Firefox, return to DSH Go chat, and tap **`+` -> `Cookie`**. It imports directly from your clipboard with no text-box length limit.
+   - **Exported `.json` or `cookies.txt` file (up to 8 MB):** Save the export to Downloads, open the **Gemini Web** panel, and tap **Cookie File**.
+   - **Direct paste box in the panel (up to 2,000 chars):** DSH Go caps native text fields at 2,000 characters. Use Cookie-Editor **Export -> Header String** (much shorter than JSON) or paste just `__Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...`.
+6. Pick any model under **Gemini Web** in the model picker and select its thinking level.
+
+### Option B — DSH Web / Desktop
+
+1. Open **Settings -> Gemini Web** (or click the **Gemini Web** pill in the chat header).
+2. In **Managed Local** mode (default), click **Install & Start Bridge** once.
+3. Click **+ Add Google Account** and sign in using any of:
+   - **DevTools `Copy as cURL`** (fastest on desktop: F12 -> Network -> right-click any `gemini.google.com` request -> Copy as cURL -> paste),
+   - **Cookie-Editor** (`Export -> JSON` or `Header String`) or Netscape `cookies.txt`, or
+   - **Browser Extension** (load the bundled `extension/` folder in Firefox or Chrome and paste the Server URL + Admin Token shown in the console for automatic background sync).
+
+### Option C — Connect to an existing remote bridge
+
+If you already run `gemini-web2api-go` on a server/VM (already signed in), open the **Connection** tab, switch **Bridge mode** to **Remote URL**, enter your bridge URL and API key, and tap **Save Connection** — no cookie re-import required.
 
 ## Models & thinking levels
 
