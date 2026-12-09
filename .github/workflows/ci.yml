@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  test-go:
+    name: Go Bridge Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,5 +21,21 @@ jobs:
       - name: Run Go tests
         run: go test -v ./...
 
-      - name: Check installer syntax
-        run: bash -n install.sh
+  test-plugin:
+    name: DSH Plugin Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build plugin dist/
+        run: npm run build
+
+      - name: Verify committed dist/ is up to date
+        run: git diff --exit-code dist/
+
+      - name: Run plugin unit tests
+        run: npm test

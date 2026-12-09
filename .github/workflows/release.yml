@@ -39,16 +39,16 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          mkdir -p dist
+          mkdir -p release-dist
           ver="${GITHUB_REF_NAME}"
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os="${target%/*}"; arch="${target#*/}"
-            out="dist/gemini-web2api-go_${ver}_${os}_${arch}"
+            out="release-dist/gemini-web2api-go_${ver}_${os}_${arch}"
             [ "$os" = "windows" ] && bin="$out.exe" || bin="$out"
             echo "building $bin"
             GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$bin" .
           done
-          cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cd release-dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       # 从 CHANGELOG.md 抽出本 tag 对应的那一节，拼进 Release 说明。
       # 抽法：从 `## <版本号>` 那行的下一行起，到下一个 `## ` 之前。
@@ -78,6 +78,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          files: dist/*
+          files: release-dist/*
           generate_release_notes: true
           body_path: release_body.md

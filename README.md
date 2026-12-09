@@ -1,50 +1,67 @@
 # dsh-gemini-web
 
-All-in-one **Gemini Web (cookie quota)** proxy and DeepSeek Harness (DSH) installer — a separate Ultra/Pro quota lane alongside Antigravity, built on [zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go).
+A native **DeepSeek Harness (DSH) plugin** (modeled after `dsh-agy-link`) that lets you use your separate **Gemini Web (`gemini.google.com`) Ultra/Pro quota** right inside DSH — with an auto-managed local bridge, in-GUI Google account sign-in, vision, 1M context window, and individual model thinking levels.
 
-## What's included
+No `install.sh`, no manual `cordis.patch.yml` editing, and no Cloudflare tunnels required.
 
-- **Patched `gemini-web2api-go` proxy (Go):**
-  - **Native `reasoning_effort` support** in `/v1/chat/completions` (`reasoning_effort`, `thinking.type`) and `/v1/responses` (`reasoning.effort`), mapped directly to Gemini Web's working thinking tiers (`gemini-4-carbon` → Medium wire tier, `gemini-4-hydrogen` → High/Extended tier) while keeping legacy `-thinking` model IDs compatible.
-  - **Multi-turn conversation reuse on by default (`multi_turn: true`)** so follow-up turns continue the server-side `gemini.google.com` conversation instead of re-uploading the full context and tool schemas every turn.
-- **One-command DSH installer (`install.sh`):**
-  - **1M context window** (prevents `MODEL_SWITCH_COMPACTION_FAILED` on tool-heavy sessions).
-  - **Vision (`text` + `image`)** enabled on all models so screenshots attach natively.
-  - **Clean Antigravity-style 3-model picker** with thinking-level pills (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`).
-  - **Zero-daemon thinking plugin** (`$DSH_HOME/plugins-local/dsh-gemini-web-thinking/index.js`) for backwards compatibility with upstream proxies.
-  - **Credential-ref wiring** (`apiKeyEnv: GEMINI_WEB_API_KEY` in `$DSH_HOME/.credentials.yaml`, chmod 600).
-
-## 1. Run the proxy
-
-Download a prebuilt binary from [GitHub Releases](https://github.com/mjyoke1111/dsh-gemini-web/releases), build from source (`go build -o gemini-web2api .`), or run via Docker (`docker compose up -d`):
+## Install (one command)
 
 ```bash
-./gemini-web2api --port 8083 --admin-token <admin-token> --api-key <api-key>
+dsh plugin --profile web add github:mjyoke1111/dsh-gemini-web
 ```
 
-Then open `http://127.0.0.1:8083/admin` → **Cookie Pool** and import your `gemini.google.com` cookie:
-- Export from **Firefox** (Chrome's device-bound sessions stop renewing after ~30 min) and include `OSID`.
-- If multiple Google accounts are signed in, set **account index** to the `/u/N/` index of your paid account.
+Restart DSH (or reload plugins). The **Gemini Web** provider and its built-in **Settings -> Gemini Web** console (plus the native panel in DSH Go on Android) appear automatically.
 
-## 2. Install into DeepSeek Harness
+## Sign in & use
+
+1. Open **Settings -> Gemini Web** (or tap the **Gemini Web** pill in the chat header).
+2. In **Managed Local** mode (default), click **Install & Start Bridge** once — the plugin downloads the SHA256-verified `gemini-web2api-go` binary for your platform from GitHub Releases and runs it on `127.0.0.1` automatically.
+3. Click **+ Add Google Account** and sign in using either:
+   - **Paste Cookie / Copy-as-cURL** (supports raw `Cookie:` headers, DevTools `Copy as cURL`, Cookie-Editor JSON, or Netscape `cookies.txt` — Firefox is recommended because Chrome device-bound cookies expire faster), or
+   - **Browser Extension** (load the bundled `extension/` folder in Firefox or Chrome and paste the Server URL + Admin Token shown in the console for 1-click sync).
+4. Pick any model under **Gemini Web** in DSH's model picker and select its thinking level.
+
+*(Optional: if you prefer running the Go bridge on a remote server/VM, switch **Connection -> Bridge mode** to **Remote URL** and enter your server URL + API key.)*
+
+## Models & thinking levels
+
+| Model | Thinking levels | Context | Vision | Account tier |
+| --- | --- | --- | --- | --- |
+| **Gemini 4 Carbon** | `Off` / `Medium` | 1M | Text + Image | Paid / Ultra |
+| **Gemini 4 Neon** | Normal* | 1M | Text + Image | Paid / Ultra |
+| **Gemini 4 Hydrogen** | `Off` / `High` | 1M | Text + Image | Free or Paid |
+
+\* *Upstream note:* `gemini.google.com` currently hangs on paid mode 3 (Neon) and mode 8 (Carbon) without browser BotGuard unless the no-hang request slot (`inner[49]=40`) is set, which disables High (`wire=2`) on those two models. Carbon's **Medium** thinking (`wire=4`) and Hydrogen's **High** thinking (`wire=2`) work reliably.
+
+## Slash command
+
+Use `/gemini-web` in any conversation:
+
+- `/gemini-web status` — bridge health, mode, and active accounts
+- `/gemini-web accounts` — list signed-in Google accounts
+- `/gemini-web models` — show models and thinking levels
+- `/gemini-web test` — run a live connectivity test
+- `/gemini-web install` — download & start the managed local bridge binary
+- `/gemini-web restart` — restart the managed local bridge
+
+## Architecture
+
+- **DSH Server Plugin** (`dist/index.js`, `cordis.patch.yml`): registers the `gemini-web` provider via `ctx.llm.registerAdapter`, manages the local `gemini-web2api-go` child process, exposes authenticated `/plugins/gemini-web/*` routes on `ctx.webServer`, registers `/gemini-web`, and provides the native `dshGo` View v2 mobile panel.
+- **DSH Web / Desktop Client** (`dist/client.js`): registers `settings.section`, `conversation.session.header.actions`, `plugins.bundle.config`, and `plugins.row.config` slots (EN + ZH).
+- **Embedded Go Bridge** (`main.go`, `internal/app/`): built on [zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go) with native `reasoning_effort` support (`internal/app/reasoning_effort.go`) and `multi_turn: true` by default so follow-up turns reuse server-side Gemini conversations instead of re-uploading full tool schemas on every turn.
+
+## Development
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjyoke1111/dsh-gemini-web/main/install.sh \
-  | bash -s -- --url https://your-proxy.example/v1 --key <api-key>
+# Build & test the DSH plugin (Node 20+, zero npm dependencies)
+npm run build
+npm test
+
+# Build & test the Go bridge (Go 1.24+)
+go test -v ./...
+go build -o gemini-web2api-go .
 ```
 
-Switch models once in the DSH picker (hot-reloads `cordis.patch.yml` with no restart) or reopen the app. You'll get a **Gemini Web** group with:
-- `Gemini 4 Carbon` (`off` / `medium` thinking) — paid/Ultra cookie required
-- `Gemini 4 Neon` — paid/Ultra cookie required
-- `Gemini 4 Hydrogen` (`off` / `high` thinking) — any signed-in cookie
-
-### Rotating tunnel URLs
-
-If you expose the proxy with a Cloudflare quick tunnel and the hostname changes, re-run the same command with the new `--url` — `install.sh` updates `baseURL` and `.credentials.yaml` in place without duplicating entries.
-
-## Notes & upstream limits
-
-- **Neon & Carbon High thinking:** `gemini.google.com` currently requires the `inner[49]=40` no-hang slot on paid mode 3 (Neon) and mode 8 (Carbon) requests without botguard, which disables the High thinking tier (`wire=2`). Carbon's Medium thinking tier (`wire=4`) and Hydrogen's High thinking tier work reliably.
-- **Tool calling:** emulates OpenAI tool calls at the prompt level; `multi_turn: true` avoids re-uploading tool definitions on continuation turns.
+## License
 
 MIT.

@@ -1,0 +1,12 @@
+# dsh-gemini-web bundle patch — registers the Gemini Web (cookie quota)
+# provider plugin automatically when installed via:
+#   dsh plugin --profile web add github:mjyoke1111/dsh-gemini-web
+- insert:
+    - id: gemini-web
+      name: 'dsh-gemini-web'
+      config:
+        enabled: !!js "process.env.DSH_GEMINI_WEB_ENABLED ?? 'true'"
+        remoteUrl: !!js "process.env.DSH_GEMINI_WEB_URL ?? ''"
+        remoteApiKey: !!js "process.env.DSH_GEMINI_WEB_API_KEY ?? ''"
+        binaryPath: !!js "process.env.DSH_GEMINI_WEB_BIN ?? ''"
+        port: !!js "Number(process.env.DSH_GEMINI_WEB_PORT || 0) || 18083"
