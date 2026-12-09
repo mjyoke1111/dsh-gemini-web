@@ -61,6 +61,7 @@ export const CATALOG_MODELS = Object.freeze([
     requiresPaid: false,
     efforts: Object.freeze([
       Object.freeze({ id: 'off', name: 'Off' }),
+      Object.freeze({ id: 'medium', name: 'Medium' }),
       Object.freeze({ id: 'high', name: 'High' }),
     ]),
     defaultEffort: 'off',
@@ -202,7 +203,13 @@ export function resolveWireRoute(modelId, reasoningEffort) {
       wireEffort: undefined,
     };
   }
-  if (entry.id === 'gemini-4-hydrogen' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) {
+  if (entry.id === 'gemini-4-hydrogen' && ['minimal', 'low', 'medium'].includes(effort)) {
+    return {
+      wireModel: 'gemini-4-hydrogen',
+      wireEffort: 'medium',
+    };
+  }
+  if (entry.id === 'gemini-4-hydrogen' && ['high', 'xhigh', 'max'].includes(effort)) {
     return {
       wireModel: 'gemini-4-hydrogen-thinking',
       wireEffort: undefined,

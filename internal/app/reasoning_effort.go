@@ -38,10 +38,9 @@ func applyReasoningEffort(mc ModelConfig, effort string) ModelConfig {
 		mc.Thinking = false
 		mc.ThinkWire = 0
 	case "minimal", "low", "medium":
-		if mc.Mode == 8 {
-			// 4 Carbon / Argon: Medium thinking (wire 4) works alongside the
-			// no-hang slot (inner[49]=40); High (wire 2) is currently disabled
-			// by inner[49]=40.
+		if mc.Mode == 8 || mc.Mode == 1 {
+			// 4 Carbon (mode 8) and 4 Hydrogen (mode 1) both support the Medium
+			// thinking wire tier (wire 4); Hydrogen Medium works without inner[49]=40.
 			mc.Thinking = false
 			mc.ThinkWire = thinkingMedium
 		} else {

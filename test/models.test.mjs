@@ -30,7 +30,7 @@ test('advertises individual thinking levels on Carbon and Hydrogen', () => {
   assert.equal(carbonDefaultMed.reasoning.defaultEffort, 'medium');
 
   const hydrogen = buildModelInfo(PROVIDER_ID, 'gemini-4-hydrogen', 'high');
-  assert.deepEqual(hydrogen.reasoning.efforts.map((e) => e.id), ['off', 'high']);
+  assert.deepEqual(hydrogen.reasoning.efforts.map((e) => e.id), ['off', 'medium', 'high']);
   assert.equal(hydrogen.reasoning.defaultEffort, 'high');
 
   const neon = buildModelInfo(PROVIDER_ID, 'gemini-4-neon');
@@ -49,6 +49,10 @@ test('maps model + thinking effort to wire routes compatible with all bridge ver
   assert.deepEqual(resolveWireRoute('gemini-4-carbon', 'off'), {
     wireModel: 'gemini-4-carbon',
     wireEffort: 'none',
+  });
+  assert.deepEqual(resolveWireRoute('gemini-4-hydrogen', 'medium'), {
+    wireModel: 'gemini-4-hydrogen',
+    wireEffort: 'medium',
   });
   assert.deepEqual(resolveWireRoute('gemini-4-hydrogen', 'high'), {
     wireModel: 'gemini-4-hydrogen-thinking',

@@ -40,6 +40,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 		{"carbon_medium", carbon, "medium", thinkingMedium, false},
 		{"carbon_high_uses_medium", carbon, "high", thinkingMedium, false},
 		{"carbon_off_clears", ModelConfig{HexID: hexArgon4, Mode: 8, ThinkWire: thinkingMedium}, "off", thinkingNormal, false},
+		{"hydrogen_medium", hydrogen, "medium", thinkingMedium, false},
 		{"hydrogen_high", hydrogen, "high", thinkingExtended, true},
 		{"hydrogen_none_clears", ModelConfig{HexID: hexHydrogen4, Mode: 1, Thinking: true}, "none", thinkingNormal, false},
 		{"neon_high", neon, "high", thinkingExtended, true},
