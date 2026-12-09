@@ -550,18 +550,20 @@ body[data-ds-dark-theme] .gw-root,
                         ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
                             h('div', { style: { color: 'var(--gw-text-2)', fontSize: '12px' } }, t('auth.instructions')),
                             h('div', { className: 'gw-row', style: { justifyContent: 'flex-start', gap: '8px' } },
-                              h('a', {
-                                href: 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fapp',
-                                target: '_blank',
-                                rel: 'noopener noreferrer',
-                                className: 'gw-btn gw-btn-sm',
-                                style: { textDecoration: 'none' },
-                              }, `${t('auth.openGemini')} ↗`),
                               h('button', {
                                 type: 'button',
-                                className: 'gw-btn gw-btn-sm',
+                                className: 'gw-btn gw-btn-sm gw-btn-primary',
                                 onClick: () => copyText('gemUrl', 'https://gemini.google.com/app'),
                               }, copiedKey === 'gemUrl' ? t('btn.copied') : t('auth.copyGeminiUrl')),
+                              !(typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || ''))
+                                ? h('a', {
+                                    href: 'https://gemini.google.com/app',
+                                    target: '_blank',
+                                    rel: 'noopener noreferrer',
+                                    className: 'gw-btn gw-btn-sm',
+                                    style: { textDecoration: 'none' },
+                                  }, `${t('auth.openGemini')} ↗`)
+                                : null,
                             ),
                             h('div', { style: { color: 'var(--gw-text-3)', fontSize: '11.5px' } }, t('auth.androidHint')),
                             h('textarea', {

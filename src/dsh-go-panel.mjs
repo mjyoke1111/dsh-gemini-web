@@ -68,29 +68,42 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
       return { ok: true, count: parsed.count, format: parsed.format, warnings: parsed.warnings };
     }
 
-    // 1-tap clipboard import from composer `+` tools menu (supports up to 16 KiB clipboard!)
+    // 1-tap clipboard or chat-draft import (supports up to 16 KiB — fits full Cookie-Editor JSON!)
+    const handleQuickImport = (scope) => {
+      const clip = typeof scope?.clipboard === 'string' ? scope.clipboard.trim() : '';
+      const draftText = typeof scope?.draft === 'string' ? scope.draft.trim() : '';
+      if (!clip && !draftText) {
+        return { toast: 'Copy cookie JSON first, tap GW Cookie' };
+      }
+      // Prefer whichever of clipboard or chat input box parses as valid Google cookies.
+      let raw = '';
+      if (clip && parseGoogleCookieInput(clip).ok) {
+        raw = clip;
+      } else if (draftText && parseGoogleCookieInput(draftText).ok) {
+        raw = draftText;
+      } else {
+        raw = clip || draftText;
+      }
+      return {
+        pending: { label: 'Importing cookie...', timeoutMs: 15_000 },
+        result: async () => {
+          const res = await importCookiePayload(raw, { label: draft.formLabel, authuser: draft.formAuthuser });
+          if (!res.ok) {
+            return { toast: clamp(res.error || 'Invalid cookie', 40) };
+          }
+          try {
+            child.dshGo.refresh?.('gemini-web-console', scope);
+          } catch {}
+          return {
+            toast: clamp(`Signed in (${res.count} cookies)`, 40),
+          };
+        },
+      };
+    };
+
     if (typeof child.dshGo.on === 'function') {
-      child.dshGo.on('import-gemini-cookie', (scope) => {
-        const clip = typeof scope?.clipboard === 'string' ? scope.clipboard.trim() : '';
-        if (!clip) {
-          return { toast: 'Clipboard is empty — copy cookie first' };
-        }
-        return {
-          pending: { label: 'Importing cookie...', timeoutMs: 15_000 },
-          result: async () => {
-            const res = await importCookiePayload(clip, { label: draft.formLabel, authuser: draft.formAuthuser });
-            if (!res.ok) {
-              return { toast: clamp(res.error || 'Invalid cookie', 40) };
-            }
-            try {
-              child.dshGo.refresh?.('gemini-web-console', scope);
-            } catch {}
-            return {
-              toast: clamp(`Signed in (${res.count} cookies)`, 40),
-            };
-          },
-        };
-      });
+      child.dshGo.on('paste-gemini-cookie', handleQuickImport);
+      child.dshGo.on('import-gemini-cookie', handleQuickImport);
     }
 
     async function buildSnapshot() {
@@ -118,7 +131,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           }))
         : [{
             title: 'No Google accounts yet',
-            subtitle: 'Follow the 3 steps below: easiest is Copy JSON -> chat + -> Cookie (1-tap, up to 16 KB).',
+            subtitle: 'Copy JSON in Firefox -> return to chat -> tap "GW Cookie" (1-tap, up to 16 KB).',
           }];
 
       const modelRows = CATALOG_MODELS.map((m) => ({
@@ -176,24 +189,24 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           type: 'stack',
           style: { card: 'surface', padding: 'M', gap: 'S' },
           children: [
-            { type: 'text', text: 'How to Sign In (Android / Mobile)', style: { size: 'body', weight: 'semibold' } },
+            { type: 'text', text: 'Fastest Sign-In (Android — 1 Tap, Full JSON)', style: { size: 'body', weight: 'semibold' } },
             {
               type: 'steps',
               items: [
                 {
-                  label: '1. Sign in via Firefox',
+                  label: '1. Paste URL into Firefox (do not tap a link)',
                   status: 'current',
-                  detail: 'Tap "Copy Login URL" above, paste it in Firefox, and sign into gemini.google.com/app.',
+                  detail: 'Tap "Copy Login URL" above, paste into Firefox address bar, and sign into Gemini. (Tapping a Gemini link on Android opens the Gemini app instead of Firefox.)',
                 },
                 {
-                  label: '2. Export cookies in Cookie-Editor',
+                  label: '2. Export JSON in Cookie-Editor',
                   status: 'todo',
-                  detail: 'Tap Export -> JSON (or Header String). If Cookie-Editor does nothing on Android: open Firefox Extensions -> Cookie-Editor -> Permissions -> enable "Access your data for all websites", force-close & reopen Firefox, then reload Gemini.',
+                  detail: 'Tap Cookie-Editor -> Export -> JSON (copies to clipboard). If Cookie-Editor does nothing on Firefox Android: enable Permissions -> "Access your data for all websites", force-close & reopen Firefox, then reload Gemini.',
                 },
                 {
-                  label: '3. Import into DSH Go (pick one)',
+                  label: '3. Tap "GW Cookie" in chat (1 tap — up to 16 KB)',
                   status: 'todo',
-                  detail: 'Best for full JSON (up to 16 KB): go back to chat and tap "+" -> "Cookie" (1-tap clipboard import). Or save as .json/.txt and tap "Cookie File" above (up to 8 MB). The paste box below accepts up to 2,000 chars (use Header String there).',
+                  detail: 'Go back to chat and tap the "GW Cookie" button above the input box (or "+" -> "Cookie"). It imports your full JSON straight from clipboard — or paste into the chat box first and tap "GW Cookie". For files up to 8 MB, tap "Cookie File" above.',
                 },
               ],
             },
@@ -203,11 +216,11 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
           type: 'stack',
           style: { card: 'surface', padding: 'M', gap: 'S' },
           children: [
-            { type: 'text', text: 'Direct Paste (<= 2,000 chars)', style: { size: 'body', weight: 'semibold' } },
+            { type: 'text', text: 'Short Paste Box (DSH Go limit: 2,000 chars)', style: { size: 'body', weight: 'semibold' } },
             {
               type: 'callout',
-              tone: 'info',
-              text: 'DSH Go limits native text boxes to 2,000 chars. Use Export -> Header String here — for full Cookie-Editor JSON (>2,000 chars), copy it and tap "+" -> "Cookie" in chat (16 KB limit) or use "Cookie File" above.',
+              tone: 'warn',
+              text: 'DSH Go caps native panel text boxes at 2,000 chars, which cuts off full Cookie-Editor JSON. For full JSON, use the "GW Cookie" button in chat (16 KB) or "Cookie File" (8 MB). Only use this box for Export -> Header String or short key cookies.',
             },
             {
               type: 'form',
@@ -224,12 +237,12 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
                 },
                 {
                   type: 'textField',
-                  label: 'Header String / short Cookie (max 2,000 chars)',
+                  label: 'Short Cookie / Header String (max 2,000 chars)',
                   bind: 'data.formCookie',
                   multiline: true,
                   maxLines: 6,
                   maxLength: 2000,
-                  placeholder: 'Paste Cookie-Editor Header String (or __Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...)',
+                  placeholder: 'Header String or __Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...',
                   onChange: 'onFormCookie',
                 },
                 {
@@ -476,7 +489,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
 
         copyLoginUrl: () => ({
           copy: 'https://gemini.google.com/app',
-          toast: 'Copied — paste in Firefox',
+          toast: 'Copied — paste in Firefox address bar',
         }),
 
         setDefaultEffort: async (_scope, event) => {

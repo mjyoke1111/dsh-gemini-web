@@ -63,7 +63,8 @@
     "title": "Gemini Web",
     "icon": "sparkle",
     "wants": [
-      "clipboard"
+      "clipboard",
+      "draft"
     ],
     "capabilities": [
       "files"
@@ -78,6 +79,11 @@
             "type": "open",
             "page": "panel:gemini-web-console"
           }
+        },
+        {
+          "id": "paste-gemini-cookie",
+          "label": "GW Cookie",
+          "icon": "paste"
         }
       ],
       "composer.tools": [

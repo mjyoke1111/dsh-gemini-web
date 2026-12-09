@@ -24,9 +24,9 @@ Because `gemini.google.com` does not offer an OAuth API, signing in uses your br
 4. Export your cookies in Firefox using **Cookie-Editor** (or **Get cookies.txt LOCALLY**):
    - *Android Firefox tip:* If tapping Cookie-Editor does nothing, open Firefox `⋮ -> Extensions -> Cookie-Editor -> Permissions`, enable **Access your data for all websites**, **force-close and reopen Firefox**, reload `gemini.google.com/app`, then tap Cookie-Editor again.
 5. Import your cookies into DSH Go using **whichever method matches your export**:
-   - **Full Cookie-Editor JSON (recommended — 1 tap, up to 16 KB):** Copy the JSON in Firefox, return to DSH Go chat, and tap **`+` -> `Cookie`**. It imports directly from your clipboard with no text-box length limit.
+   - **Full Cookie-Editor JSON (recommended — 1 tap, up to 16 KB):** Copy the JSON in Firefox, return to DSH Go chat, and tap the **`GW Cookie`** button above the input box (or **`+` -> `Cookie`**). You can also paste the JSON into the chat box (without sending) and tap **`GW Cookie`**.
    - **Exported `.json` or `cookies.txt` file (up to 8 MB):** Save the export to Downloads, open the **Gemini Web** panel, and tap **Cookie File**.
-   - **Direct paste box in the panel (up to 2,000 chars):** DSH Go caps native text fields at 2,000 characters. Use Cookie-Editor **Export -> Header String** (much shorter than JSON) or paste just `__Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...`.
+   - **Direct paste box inside the panel (DSH Go hard limit: 2,000 chars):** DSH Go caps native panel text fields at 2,000 characters, which truncates full Cookie-Editor JSON. Only use the panel box for **Export -> Header String** or short key cookies (`__Secure-1PSID=...; __Secure-1PSIDTS=...; OSID=...`).
 6. Pick any model under **Gemini Web** in the model picker and select its thinking level.
 
 ### Option B — DSH Web / Desktop
