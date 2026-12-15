@@ -71,15 +71,63 @@ Use `/gemini-web` in any conversation:
 - **DSH Web / Desktop Client** (`dist/client.js`): registers `settings.section`, `conversation.session.header.actions`, `plugins.bundle.config`, and `plugins.row.config` slots (EN + ZH).
 - **Embedded Go Bridge** (`main.go`, `internal/app/`): built on [zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go) with native `reasoning_effort` support (`internal/app/reasoning_effort.go`) and `multi_turn: true` by default so follow-up turns reuse server-side Gemini conversations instead of re-uploading full tool schemas on every turn.
 
+## Performance & Hardening (`rust/gemini-web-fast` + Zero-Alloc Go SSE)
+
+### Rust Native Accelerator (`rust/gemini-web-fast`)
+
+An optional zero-dependency Rust N-API native addon (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`) accelerates high-frequency plugin hot paths with a transparent pure-JS fallback (`GEMINI_WEB_FORCE_JS=1`):
+
+- **`parse_sse_stream_fast`**: Single-pass zero-copy OpenAI SSE frame & usage telemetry scanner.
+- **`parse_google_cookie_fast` / `parse_google_cookie_buffer_fast`**: Single-pass multi-format cookie extractor (Cookie header, Copy-as-cURL, Cookie-Editor JSON / truncated JSON recovery, Playwright `storageState`, Netscape `cookies.txt`) that filters non-Google entries with zero heap allocations.
+- **`estimate_tokens_fast`**: UTF-8 CJK + Latin BPE-aware token estimator without regex backtracking.
+- **`redact_sensitive_log_fast`**: Single-pass scrubber for Google session cookies (`__Secure-1PSID*`, `SAPISID`, `OSID`, `SID*`), `SAPISIDHASH`, `Bearer` tokens, and `sk-` keys.
+
+### Benchmarks (Measured)
+
+**Node plugin (`node scripts/bench.mjs`, median of 11 runs on Linux x86_64):**
+
+| Workload | Pure JS (Before) | Rust N-API `gemini-web-fast` (After) | Speedup |
+| --- | ---: | ---: | ---: |
+| SSE stream parse (5,000 frames, 1.12 MB) | 9.19 ms | 1.52 ms | **6.05×** |
+| Token estimation (CJK + code, 469 KB) | 3.78 ms | 0.87 ms | **4.33×** |
+| Cookie-Editor JSON parse (600 entries, 77 KB × 20) | 5.51 ms | 1.80 ms | **3.07×** |
+| Sensitive log redaction (2,000 lines, 363 KB) | 1.54 ms | 0.68 ms | **2.26×** |
+
+**Go bridge SSE streaming (`go test -bench=BenchmarkSSEWriter -benchmem -count=5 ./internal/app`):**
+
+| Benchmark | Before (Map + `json.Marshal` + `fmt.Fprintf`) | After (`sync.Pool` + pre-encoded prefix) | Speedup / Allocs |
+| --- | ---: | ---: | ---: |
+| Per-delta SSE chunk write | 3,186 ns/op · 1,997 B/op · 31 allocs/op | **183.3 ns/op · 0 B/op · 0 allocs/op** | **17.38×** (0 allocs) |
+
+### Reliability & Security Audit Improvements
+
+- **Go bridge (`internal/app/`)**:
+  - Zero-allocation pooled SSE chunk writer (`sse.go`) with RFC 8259 / `encoding/json`-compatible escaping.
+  - Sensitive cookie / `SAPISIDHASH` / `Bearer` / `sk-` log redaction before stderr and `/admin/api/logs`, paired with a true O(1) circular `LogRingBuffer` (`logger.go`, `app.go`).
+  - Explicit `ReadHeaderTimeout`, `IdleTimeout`, and `MaxHeaderBytes` on the HTTP server (`app.go`); explicit `DialContext`, `TLSHandshakeTimeout`, `ExpectContinueTimeout`, `MaxConnsPerHost`, and bounded cache eviction with `CloseIdleConnections()` on outbound transports (`client.go`).
+  - In-place slice compaction + shrink in `pruneTimestamps` to eliminate sliding-window backing-array leaks (`ratelimit.go`).
+  - Close SQLite `rows` cursor before `UPDATE last_used_at` in `pickCookieAccountExcept`, deterministic sorted keys in `mergeSetCookie`, zero-slice-alloc `cookieValue`, and URL scheme validation on `proxyUpdate` (`cookie_pool.go`, `proxy.go`).
+- **Node plugin & `install.sh`**:
+  - Hardened standalone `install.sh` (for manual/remote DSH profile wiring): mirrors `$ENVN=$KEY` to both `$DSH_HOME/.credentials.yaml` and `$DSH_HOME/.env` with atomic `0600` temp+rename writes, eliminating `sed` delimiter/backreference injection (`|`, `&`, `\`, quotes, `$`) and pre-`chmod` races.
+  - O(N) SSE line offset scanning, UTF-8 decoder tail flush, and `reader.cancel()` on early exit/abort in `src/adapter.mjs`; atomic temp+rename with random suffixes and error cleanup in `src/config.mjs` and `src/bridge.mjs`; response body draining in `probeHealth`; stderr cookie redaction.
+
 ## Development
 
 ```bash
 # Build & test the DSH plugin (Node 20+, zero npm dependencies)
 npm run build
 npm test
+GEMINI_WEB_FORCE_JS=1 npm test
+
+# Optional: build & test the Rust N-API accelerator (binaries stay gitignored)
+cd rust/gemini-web-fast && cargo test --release && cargo clippy --all-targets -- -D warnings && cargo build --release
+cp target/release/libgemini_web_fast.so gemini-web-fast.node && cd ../..
+node scripts/bench.mjs
 
 # Build & test the Go bridge (Go 1.24+)
-go test -v ./...
+go vet ./...
+go test -race -count=1 ./...
+go test -run=^$ -bench=BenchmarkSSEWriter -benchmem ./internal/app
 go build -o gemini-web2api-go .
 ```
 

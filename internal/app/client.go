@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,6 +16,8 @@ import (
 	tls_client "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
 )
+
+const maxClientCacheEntries = 64
 
 var (
 	clientCache   = map[string]tls_client.HttpClient{}
@@ -84,6 +87,15 @@ func getTLSClient() tls_client.HttpClient {
 		fmt.Fprintf(os.Stderr, "[client] tls-client init failed: %v\n", err)
 		os.Exit(1)
 	}
+	if len(clientCache) >= maxClientCacheEntries {
+		for k, old := range clientCache {
+			if k != key {
+				old.CloseIdleConnections()
+				delete(clientCache, k)
+				break
+			}
+		}
+	}
 	clientCache[key] = client
 	return client
 }
@@ -108,6 +120,8 @@ func getTLSClient() tls_client.HttpClient {
 
 var (
 	stdlibClientCache sync.Map // proxyURL|超时秒数 -> *http.Client
+	stdlibClientMu    sync.Mutex
+	stdlibClientKeys  []string
 )
 
 // getStdlibClient returns an http.Client routed through proxyURL.
@@ -119,11 +133,25 @@ func getStdlibClient(proxyURL string) *http.Client {
 	if cached, ok := stdlibClientCache.Load(key); ok {
 		return cached.(*http.Client)
 	}
+
+	stdlibClientMu.Lock()
+	defer stdlibClientMu.Unlock()
+	if cached, ok := stdlibClientCache.Load(key); ok {
+		return cached.(*http.Client)
+	}
+	dialer := &net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
 	t := &http.Transport{
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 20,
-		IdleConnTimeout:     90 * time.Second,
-		DisableCompression:  false,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   20,
+		MaxConnsPerHost:       64,
+		IdleConnTimeout:       90 * time.Second,
+		DisableCompression:    false,
 		// 走代理时不强求 HTTP/2，部分代理不支持。
 		ForceAttemptHTTP2: false,
 	}
@@ -138,7 +166,19 @@ func getStdlibClient(proxyURL string) *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+	for len(stdlibClientKeys) >= maxClientCacheEntries {
+		evictKey := stdlibClientKeys[0]
+		stdlibClientKeys = stdlibClientKeys[1:]
+		if evictKey != key {
+			if oldVal, ok := stdlibClientCache.LoadAndDelete(evictKey); ok {
+				if oldClient, ok2 := oldVal.(*http.Client); ok2 {
+					oldClient.CloseIdleConnections()
+				}
+			}
+		}
+	}
 	stdlibClientCache.Store(key, c)
+	stdlibClientKeys = append(stdlibClientKeys, key)
 	return c
 }
 

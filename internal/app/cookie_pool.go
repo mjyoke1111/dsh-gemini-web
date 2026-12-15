@@ -48,11 +48,21 @@ func splitCookiePairs(cookie string) [][2]string {
 	return out
 }
 
-// cookieValue 从一整串 cookie 里取指定名字的值，取不到返回空串。
+// cookieValue 从一整串 cookie 里取指定名字的值，取不到返回空串（原地扫描，避免全串分配）。
 func cookieValue(cookie, name string) string {
-	for _, kv := range splitCookiePairs(cookie) {
-		if kv[0] == name {
-			return kv[1]
+	rest := cookie
+	for len(rest) > 0 {
+		var part string
+		if semi := strings.IndexByte(rest, ';'); semi >= 0 {
+			part = rest[:semi]
+			rest = rest[semi+1:]
+		} else {
+			part = rest
+			rest = ""
+		}
+		part = strings.TrimSpace(part)
+		if eq := strings.IndexByte(part, '='); eq > 0 && part[:eq] == name {
+			return part[eq+1:]
 		}
 	}
 	return ""
@@ -540,7 +550,7 @@ func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 	if err != nil {
 		return nil, false
 	}
-	defer rows.Close()
+	var picked *CookieAccount
 	for rows.Next() {
 		var a CookieAccount
 		if err := rows.Scan(&a.ID, &a.Label, &a.Cookie, &a.Status, &a.Note,
@@ -550,10 +560,15 @@ func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 		if skip[a.ID] {
 			continue
 		}
-		_, _ = getDB().Exec(`UPDATE accounts SET last_used_at=? WHERE id=?`, time.Now().Unix(), a.ID)
-		return &a, true
+		picked = &a
+		break
 	}
-	return nil, false
+	_ = rows.Close()
+	if picked == nil {
+		return nil, false
+	}
+	_, _ = getDB().Exec(`UPDATE accounts SET last_used_at=? WHERE id=?`, time.Now().Unix(), picked.ID)
+	return picked, true
 }
 
 // markCookieByStatus 按上游返回回写 cookie 健康度。
@@ -747,10 +762,15 @@ func mergeSetCookie(cookie string, setCookie []string) string {
 		}
 		parts = append(parts, kv[0]+"="+kv[1])
 	}
-	for name, val := range updates {
+	var added []string
+	for name := range updates {
 		if !seen[name] {
-			parts = append(parts, name+"="+val)
+			added = append(added, name)
 		}
+	}
+	sort.Strings(added)
+	for _, name := range added {
+		parts = append(parts, name+"="+updates[name])
 	}
 	return strings.Join(parts, "; ")
 }

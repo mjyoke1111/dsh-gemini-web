@@ -2,6 +2,18 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## Unreleased
+
+### Added
+- **Rust N-API native accelerator (`rust/gemini-web-fast`)** with transparent pure-JS fallback (`GEMINI_WEB_FORCE_JS=1`) for single-pass SSE stream parsing (**6.05×**), CJK+Latin BPE-aware token estimation (**4.33×**), zero-alloc-filter Cookie-Editor JSON extraction (**3.07×**), and sensitive cookie/token log redaction (**2.26×**), plus reproducible benchmark script `scripts/bench.mjs`.
+- **Hardened `install.sh`** for manual/remote DSH profile setup: atomically writes `$DSH_HOME/.credentials.yaml`, mirrors `$ENVN=$KEY` into `$DSH_HOME/.env` (mode `0600`), and updates `cordis.patch.yml` without `sed` (immune to `|`, `&`, `\`, quotes, and newline injection).
+
+### Performance & Reliability
+- **Zero-allocation Go SSE writer (`internal/app/sse.go`)**: replaced per-delta `map[string]interface{}` + `json.Marshal` + `fmt.Fprintf` with pre-encoded chunk prefixes and `sync.Pool` buffers (**183.3 ns/op, 0 B/op, 0 allocs/op** vs **3,186 ns/op, 1,997 B/op, 31 allocs/op** — **17.38× faster**).
+- **Cookie/token redaction & O(1) log ring (`internal/app/logger.go`, `app.go`)**: scrubs Google session cookies, `SAPISIDHASH`, `Bearer` tokens, and `sk-` keys before stderr and `/admin/api/logs`; eliminates O(N) slice shifts in `LogRingBuffer`.
+- **HTTP server & transport hardening (`internal/app/app.go`, `client.go`, `ratelimit.go`, `cookie_pool.go`, `proxy.go`)**: added `ReadHeaderTimeout`, `IdleTimeout`, `MaxHeaderBytes`, explicit `DialContext`/`TLSHandshakeTimeout`/`ExpectContinueTimeout`, bounded HTTP client caches with `CloseIdleConnections()` on eviction, in-place sliding-window compaction in `pruneTimestamps`, deterministic `mergeSetCookie`, closing SQLite rows before `UPDATE` in `pickCookieAccountExcept`, and `validateProxyURL` on `proxyUpdate`.
+- **Plugin stream & config hardening (`src/adapter.mjs`, `src/bridge.mjs`, `src/config.mjs`)**: O(N) SSE line scanning, UTF-8 tail flush, `reader.cancel()` on early exit/abort, response body cancel in `probeHealth`, stderr secret redaction, and random-suffix atomic config writes with error cleanup.
+
 ## 4.34.1
 
 ### 修复

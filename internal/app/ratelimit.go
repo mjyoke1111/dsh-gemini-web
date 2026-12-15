@@ -171,7 +171,7 @@ func allSlotUsage() []SlotUsage {
 }
 
 func pruneTimestamps(ts []int64, cutoff int64) []int64 {
-	// ts 是按时间递增追加的，找第一个 >= cutoff 的位置切掉前面
+	// ts 是按时间递增追加的，找第一个 >= cutoff 的位置原地前移，避免切片头不断右移导致底层数组泄漏。
 	i := 0
 	for i < len(ts) && ts[i] < cutoff {
 		i++
@@ -179,5 +179,12 @@ func pruneTimestamps(ts []int64, cutoff int64) []int64 {
 	if i == 0 {
 		return ts
 	}
-	return ts[i:]
+	n := copy(ts, ts[i:])
+	ts = ts[:n]
+	if cap(ts) > 256 && n < cap(ts)/4 {
+		shrunk := make([]int64, n, max(n*2, 64))
+		copy(shrunk, ts)
+		return shrunk
+	}
+	return ts
 }

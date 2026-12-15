@@ -521,22 +521,31 @@ export function createGeminiWebAdapter({
         }
       }
 
+      let streamDone = false;
       try {
         while (true) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done) {
+            streamDone = true;
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
+          let start = 0;
           let newlineIdx;
-          while ((newlineIdx = buffer.indexOf('\n')) !== -1) {
-            const line = buffer.slice(0, newlineIdx).trim();
-            buffer = buffer.slice(newlineIdx + 1);
+          while ((newlineIdx = buffer.indexOf('\n', start)) !== -1) {
+            const line = buffer.slice(start, newlineIdx).trim();
+            start = newlineIdx + 1;
             if (!line || line.startsWith(':')) continue;
             if (line.startsWith('data:')) {
               const dataStr = line.slice(5).trim();
               if (dataStr) yield* handleEventData(dataStr);
             }
           }
+          if (start > 0) {
+            buffer = start >= buffer.length ? '' : buffer.slice(start);
+          }
         }
+        buffer += decoder.decode();
         const tail = buffer.trim();
         if (tail.startsWith('data:')) {
           const dataStr = tail.slice(5).trim();
@@ -556,6 +565,11 @@ export function createGeminiWebAdapter({
           { cause: err },
         );
       } finally {
+        if (!streamDone) {
+          try {
+            await reader.cancel();
+          } catch {}
+        }
         try {
           reader.releaseLock();
         } catch {}

@@ -13,7 +13,7 @@ import (
 
 func logf(format string, args ...interface{}) {
 	now := time.Now()
-	msg := fmt.Sprintf(format, args...)
+	msg := redactSensitiveLog(fmt.Sprintf(format, args...))
 	raw := fmt.Sprintf("[%s] %s", now.Format("15:04:05"), msg)
 	if rtCfg().LogRequests {
 		fmt.Fprintln(os.Stderr, raw)
@@ -160,10 +160,13 @@ func Run() {
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 	server := &http.Server{
-		Addr:         addr,
-		Handler:      mux,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 0, // streaming responses can be long
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 15 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      0, // streaming responses can be long
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	// 先绑定端口再打印横幅：端口被占时不会印出 Listening，印出来时端口已经能连，
 	// 拉起本程序的父进程可以把 Listening 这一行当就绪信号（#101）。

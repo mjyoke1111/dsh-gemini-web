@@ -9,6 +9,8 @@
  * 5. Netscape `cookies.txt` tab-separated lines
  */
 
+import { parseGoogleCookieNative } from './native-accel.mjs';
+
 export const REQUIRED_COOKIE_KEYS = Object.freeze(['__Secure-1PSID']);
 export const IMPORTANT_COOKIE_KEYS = Object.freeze([
   'SID',
@@ -199,6 +201,24 @@ function extractFromNetscape(input) {
  * }}
  */
 export function parseGoogleCookieInput(raw) {
+  const nativeRes = parseGoogleCookieNative(raw);
+  if (nativeRes) {
+    const out = {
+      ok: nativeRes.ok,
+      cookie: nativeRes.cookie,
+      format: nativeRes.format,
+      count: nativeRes.count,
+      keyCookies: nativeRes.keyCookies,
+      missingImportant: nativeRes.missingImportant,
+      warnings: nativeRes.warnings,
+    };
+    if (nativeRes.error) out.error = nativeRes.error;
+    return out;
+  }
+  return parseGoogleCookieInputJs(raw);
+}
+
+export function parseGoogleCookieInputJs(raw) {
   const input = typeof raw === 'string' ? raw.trim() : '';
   if (!input) {
     return {

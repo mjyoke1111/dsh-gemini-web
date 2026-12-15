@@ -12,8 +12,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { redactSensitiveLogFast } from './native-accel.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,7 +75,16 @@ function writeBridgeRuntimeConfig(cfg) {
     log_requests: false,
     ...(cfg.proxyUrl ? { proxy: cfg.proxyUrl } : {}),
   };
-  writeFileSync(cfgFile, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
+  const tmpCfg = `${cfgFile}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`;
+  try {
+    writeFileSync(tmpCfg, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
+    renameSync(tmpCfg, cfgFile);
+  } catch (err) {
+    try {
+      unlinkSync(tmpCfg);
+    } catch {}
+    throw err;
+  }
   return { cfgFile, dbFile };
 }
 
@@ -109,7 +119,7 @@ export function createBridgeManager({ configStore, log = () => {}, fetchImpl = g
   function pushStderr(chunk) {
     const lines = String(chunk).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     for (const l of lines) {
-      stderrTail.push(l);
+      stderrTail.push(redactSensitiveLogFast(l));
       if (stderrTail.length > 25) stderrTail.shift();
     }
   }
@@ -128,6 +138,9 @@ export function createBridgeManager({ configStore, log = () => {}, fetchImpl = g
         headers,
         signal: controller.signal,
       });
+      try {
+        await res.body?.cancel?.();
+      } catch {}
       if (res.ok) return { reachable: true, status: res.status };
       return { reachable: false, status: res.status, error: `HTTP ${res.status}` };
     } catch (err) {
@@ -198,10 +211,17 @@ export function createBridgeManager({ configStore, log = () => {}, fetchImpl = g
 
       const dest = managedBinaryPath(cfg.dataDir);
       mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
-      const tmp = `${dest}.tmp.${process.pid}.${Date.now()}`;
-      writeFileSync(tmp, buf);
-      if (process.platform !== 'win32') chmodSync(tmp, 0o755);
-      renameSync(tmp, dest);
+      const tmp = `${dest}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`;
+      try {
+        writeFileSync(tmp, buf);
+        if (process.platform !== 'win32') chmodSync(tmp, 0o755);
+        renameSync(tmp, dest);
+      } catch (err) {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+        throw err;
+      }
       resolvedBin = dest;
       log(`installed bridge binary at ${dest} (${release.tag_name || 'latest'})`);
       return { ok: true, path: dest, version: release.tag_name || 'latest' };

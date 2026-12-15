@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -68,9 +68,16 @@ export function createConfigStore({ dataDir = resolveDataDir(), entryConfig = {}
 
   function writeDisk(data) {
     mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 });
-    const tmp = `${configPath}.tmp.${process.pid}.${Date.now()}`;
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, configPath);
+    const tmp = `${configPath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`;
+    try {
+      writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, configPath);
+    } catch (err) {
+      try {
+        unlinkSync(tmp);
+      } catch {}
+      throw err;
+    }
   }
 
   function ensureInitialized() {

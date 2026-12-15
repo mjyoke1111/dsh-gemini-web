@@ -384,6 +384,9 @@ func proxyUpdate(id int64, name, url string, enabled *bool, weight *int) error {
 		args = append(args, name)
 	}
 	if url != "" {
+		if err := validateProxyURL(url); err != nil {
+			return err
+		}
 		parts = append(parts, "url=?")
 		args = append(args, url)
 	}

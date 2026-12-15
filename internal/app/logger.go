@@ -18,11 +18,13 @@ type LogEntry struct {
 	Raw       string    `json:"raw"`
 }
 
-// LogRingBuffer stores the last N log entries in memory safely.
+// LogRingBuffer stores the last N log entries in an O(1) fixed-size ring without slice shifts.
 type LogRingBuffer struct {
 	mu       sync.RWMutex
 	capacity int
 	entries  []LogEntry
+	head     int // index of oldest entry
+	count    int // current number of entries (<= capacity)
 	nextID   int64
 }
 
@@ -35,7 +37,7 @@ func newLogRingBuffer(capacity int) *LogRingBuffer {
 	}
 	return &LogRingBuffer{
 		capacity: capacity,
-		entries:  make([]LogEntry, 0, capacity),
+		entries:  make([]LogEntry, capacity),
 		nextID:   1,
 	}
 }
@@ -48,6 +50,128 @@ var (
 	logHTTPErrRe = regexp.MustCompile(`(^|[^0-9#])(401|403|5\d\d)([^0-9]|$)`)
 	log429Re     = regexp.MustCompile(`(^|[^0-9#])429([^0-9]|$)`)
 )
+
+var sensitiveCookieKeys = []string{
+	"__Secure-1PSIDTS",
+	"__Secure-1PAPISID",
+	"__Secure-1PSIDCC",
+	"__Secure-1PSID",
+	"__Secure-3PSIDTS",
+	"__Secure-3PAPISID",
+	"__Secure-3PSIDCC",
+	"__Secure-3PSID",
+	"SAPISID",
+	"APISID",
+	"SIDCC",
+	"HSID",
+	"SSID",
+	"OSID",
+	"SID",
+}
+
+func isLogIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func isLogValueStop(b byte) bool {
+	switch b {
+	case ';', ' ', '\t', '\r', '\n', '"', '\'', ',', ')', ']', '}':
+		return true
+	}
+	return false
+}
+
+// redactSensitiveLog scrubs Google session cookies, SAPISIDHASH headers, Bearer tokens,
+// and sk- API keys from log lines before they hit stderr or /admin/api/logs.
+func redactSensitiveLog(s string) string {
+	n := len(s)
+	if n == 0 {
+		return s
+	}
+	var sb strings.Builder
+	copyFrom := 0
+	for i := 0; i < n; {
+		prevOK := i == 0 || !isLogIdentByte(s[i-1])
+		if prevOK {
+			// SAPISIDHASH <ts>_<hex>
+			if i+12 < n && strings.EqualFold(s[i:i+11], "SAPISIDHASH") && s[i+11] == ' ' {
+				valStart := i + 12
+				end := valStart
+				for end < n && !isLogValueStop(s[end]) {
+					end++
+				}
+				if end > valStart {
+					sb.WriteString(s[copyFrom:valStart])
+					sb.WriteString("[REDACTED]")
+					i = end
+					copyFrom = i
+					continue
+				}
+			}
+			// Bearer <token>
+			if i+7 < n && strings.EqualFold(s[i:i+6], "Bearer") && s[i+6] == ' ' {
+				valStart := i + 7
+				for valStart < n && s[valStart] == ' ' {
+					valStart++
+				}
+				end := valStart
+				for end < n && !isLogValueStop(s[end]) {
+					end++
+				}
+				if end > valStart {
+					sb.WriteString(s[copyFrom:valStart])
+					sb.WriteString("[REDACTED]")
+					i = end
+					copyFrom = i
+					continue
+				}
+			}
+			// sk-<secret>
+			if i+11 <= n && s[i:i+3] == "sk-" {
+				end := i + 3
+				for end < n && isLogIdentByte(s[end]) {
+					end++
+				}
+				if end-(i+3) >= 8 {
+					sb.WriteString(s[copyFrom:i])
+					sb.WriteString("sk-[REDACTED]")
+					i = end
+					copyFrom = i
+					continue
+				}
+			}
+			// Sensitive Google cookies (key=value)
+			matched := false
+			for _, key := range sensitiveCookieKeys {
+				kl := len(key)
+				if i+kl < n && s[i+kl] == '=' && s[i:i+kl] == key {
+					valStart := i + kl + 1
+					end := valStart
+					for end < n && !isLogValueStop(s[end]) {
+						end++
+					}
+					if end > valStart {
+						sb.WriteString(s[copyFrom:valStart])
+						sb.WriteString("[REDACTED]")
+						i = end
+						copyFrom = i
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
+				continue
+			}
+		}
+		i++
+	}
+	if copyFrom == 0 {
+		return s
+	}
+	sb.WriteString(s[copyFrom:])
+	return sb.String()
+}
 
 // parseLogMeta classifies source and level from the message string.
 func parseLogMeta(msg string) (source, level, cleanMsg string) {
@@ -86,12 +210,14 @@ func parseLogMeta(msg string) (source, level, cleanMsg string) {
 	return source, level, cleanMsg
 }
 
-// Add appends a new entry to the circular buffer.
+// Add appends a new entry to the circular buffer in O(1) time.
 func (b *LogRingBuffer) Add(now time.Time, msg, raw string) {
+	safeMsg := redactSensitiveLog(msg)
+	safeRaw := redactSensitiveLog(raw)
+	source, level, cleanMsg := parseLogMeta(safeMsg)
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
-
-	source, level, cleanMsg := parseLogMeta(msg)
 
 	entry := LogEntry{
 		ID:        b.nextID,
@@ -100,15 +226,17 @@ func (b *LogRingBuffer) Add(now time.Time, msg, raw string) {
 		Level:     level,
 		Source:    source,
 		Message:   cleanMsg,
-		Raw:       raw,
+		Raw:       safeRaw,
 	}
 	b.nextID++
 
-	if len(b.entries) >= b.capacity {
-		// Shift by slicing off oldest item
-		b.entries = append(b.entries[1:], entry)
+	if b.count < b.capacity {
+		idx := (b.head + b.count) % b.capacity
+		b.entries[idx] = entry
+		b.count++
 	} else {
-		b.entries = append(b.entries, entry)
+		b.entries[b.head] = entry
+		b.head = (b.head + 1) % b.capacity
 	}
 }
 
@@ -121,7 +249,7 @@ type LogFilter struct {
 	Query   string
 }
 
-// Query returns entries matching the given filter.
+// Query returns entries matching the given filter in oldest-to-newest order.
 func (b *LogRingBuffer) Query(f LogFilter) []LogEntry {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -139,7 +267,8 @@ func (b *LogRingBuffer) Query(f LogFilter) []LogEntry {
 	qFilter := strings.ToLower(strings.TrimSpace(f.Query))
 
 	var matched []LogEntry
-	for _, entry := range b.entries {
+	for i := 0; i < b.count; i++ {
+		entry := b.entries[(b.head+i)%b.capacity]
 		if f.SinceID > 0 && entry.ID <= f.SinceID {
 			continue
 		}
@@ -166,9 +295,13 @@ func (b *LogRingBuffer) Query(f LogFilter) []LogEntry {
 	return matched
 }
 
-// Clear resets the log buffer.
+// Clear resets the log buffer and releases references for GC.
 func (b *LogRingBuffer) Clear() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.entries = make([]LogEntry, 0, b.capacity)
+	for i := range b.entries {
+		b.entries[i] = LogEntry{}
+	}
+	b.head = 0
+	b.count = 0
 }
