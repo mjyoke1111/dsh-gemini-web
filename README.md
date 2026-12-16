@@ -2,7 +2,8 @@
 
 <p align="center">
   <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="https://img.shields.io/github/downloads/mjyoke1111/dsh-gemini-web/total?style=for-the-badge&color=22C55E&label=Total%20Downloads" alt="Total Downloads"></a>
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="https://img.shields.io/github/v/release/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=F6B13E&label=Release" alt="Latest Release"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Plugin-v1.1.0-38BDF8?style=for-the-badge" alt="Plugin v1.1.0"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="https://img.shields.io/github/v/release/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=F6B13E&label=Bridge%20Release" alt="Bridge Release"></a>
   <a href="https://github.com/mjyoke1111/dsh-gemini-web/stargazers"><img src="https://img.shields.io/github/stars/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=FBBF24&label=Stars" alt="GitHub Stars"></a>
   <a href="https://github.com/mjyoke1111/dsh-gemini-web/network/members"><img src="https://img.shields.io/github/forks/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=38BDF8&label=Forks" alt="GitHub Forks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=A78BFA&label=License" alt="License: MIT"></a>
