@@ -1,5 +1,15 @@
 # dsh-gemini-web
 
+<p align="center">
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="https://img.shields.io/github/downloads/mjyoke1111/dsh-gemini-web/total?style=for-the-badge&color=22C55E&label=Total%20Downloads" alt="Total Downloads"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="https://img.shields.io/github/v/release/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=F6B13E&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/stargazers"><img src="https://img.shields.io/github/stars/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=FBBF24&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/network/members"><img src="https://img.shields.io/github/forks/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=38BDF8&label=Forks" alt="GitHub Forks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=A78BFA&label=License" alt="License: MIT"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mjyoke1111/dsh-gemini-web/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI"></a>
+  <a href="https://buymeacoffee.com/mjyoke1111"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=071222&labelColor=0B192E" alt="Buy Me a Coffee"></a>
+</p>
+
 A native **DeepSeek Harness (DSH) plugin** (modeled after `dsh-agy-link`) that lets you use your separate **Gemini Web (`gemini.google.com`) Ultra/Pro quota** right inside DSH — with an auto-managed local bridge, in-GUI Google account sign-in, vision, 1M context window, and individual model thinking levels.
 
 No `install.sh`, no manual `cordis.patch.yml` editing, and no Cloudflare tunnels required.
@@ -131,6 +141,17 @@ go test -run=^$ -bench=BenchmarkSSEWriter -benchmem ./internal/app
 go build -o gemini-web2api-go .
 ```
 
+
+## Support
+
+<p align="center">
+  If <strong>dsh-gemini-web</strong> saves you time, consider supporting ongoing development:
+</p>
+<p align="center">
+  <a href="https://buymeacoffee.com/mjyoke1111" target="_blank" rel="noopener noreferrer">
+    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48">
+  </a>
+</p>
 ## License
 
 MIT.
