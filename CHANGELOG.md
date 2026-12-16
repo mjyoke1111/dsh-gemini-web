@@ -2,7 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## Unreleased
+## 1.1.0 — 2026-12-16
+
+### Compatibility
+- **DSH `0.3.0-rc.2` & DSH Go `2.0` compatibility**: updated `engines.dsh` range (`>=0.2.1-rc.2 <0.4.0-0`) and cleaned reserved action button styling.
+
 
 ### Added
 - **Rust N-API native accelerator (`rust/gemini-web-fast`)** with transparent pure-JS fallback (`GEMINI_WEB_FORCE_JS=1`) for single-pass SSE stream parsing (**6.05×**), CJK+Latin BPE-aware token estimation (**4.33×**), zero-alloc-filter Cookie-Editor JSON extraction (**3.07×**), and sensitive cookie/token log redaction (**2.26×**), plus reproducible benchmark script `scripts/bench.mjs`.

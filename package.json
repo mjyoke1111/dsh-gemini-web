@@ -1,6 +1,6 @@
 {
   "name": "dsh-gemini-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Gemini Web (cookie quota) plugin for DeepSeek Harness — separate Gemini Ultra/Pro quota lane with managed local bridge, in-GUI Google account login, vision, and model thinking levels.",
   "type": "module",
   "license": "MIT",
@@ -39,11 +39,21 @@
     "react": "^18.0.0"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/cordis": { "optional": true },
-    "@deepseek-ai/dsh-client-locale": { "optional": true },
-    "@deepseek-ai/dsh-commands": { "optional": true },
-    "@deepseek-ai/dsh-llm": { "optional": true },
-    "react": { "optional": true }
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-client-locale": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-commands": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
   "dsh": {
     "bundle": {
@@ -135,6 +145,6 @@
   },
   "engines": {
     "node": ">=20.0.0",
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.4.0-0"
   }
 }

@@ -170,7 +170,7 @@ export function registerDshGoPanel(ctx, { configStore, bridge }) {
       const canPickFiles = Array.isArray(caps?.features) && caps.features.includes('files');
 
       const accountQuickActions = [
-        ...(canPickFiles ? [{ label: 'Cookie File', action: 'pickCookieFile', icon: 'file', style: 'primary' }] : []),
+        ...(canPickFiles ? [{ label: 'Cookie File', action: 'pickCookieFile', icon: 'file' }] : []),
         { label: 'Copy Login URL', action: 'copyLoginUrl', icon: 'copy' },
         { label: 'Test', action: 'testBridge', icon: 'check' },
         { label: 'Refresh', action: 'reload', icon: 'refresh' },
