@@ -1,14 +1,14 @@
 # dsh-gemini-web
 
 <p align="center">
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="https://img.shields.io/github/downloads/mjyoke1111/dsh-gemini-web/total?style=for-the-badge&color=22C55E&label=Total%20Downloads" alt="Total Downloads"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Plugin-v1.1.0-38BDF8?style=for-the-badge" alt="Plugin v1.1.0"></a>
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="https://img.shields.io/github/v/release/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=F6B13E&label=Bridge%20Release" alt="Bridge Release"></a>
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/stargazers"><img src="https://img.shields.io/github/stars/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=FBBF24&label=Stars" alt="GitHub Stars"></a>
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/network/members"><img src="https://img.shields.io/github/forks/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=38BDF8&label=Forks" alt="GitHub Forks"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/mjyoke1111/dsh-gemini-web?style=for-the-badge&color=A78BFA&label=License" alt="License: MIT"></a>
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mjyoke1111/dsh-gemini-web/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI"></a>
-  <a href="https://buymeacoffee.com/mjyoke1111"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=071222&labelColor=0B192E" alt="Buy Me a Coffee"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="docs/badge-total-downloads.svg" alt="Total Downloads"></a>
+  <a href="CHANGELOG.md"><img src="docs/badge-plugin.svg" alt="Plugin v1.1.0"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="docs/badge-bridge-release.svg" alt="Bridge Release"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/stargazers"><img src="docs/badge-stars.svg" alt="GitHub Stars"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/network/members"><img src="docs/badge-forks.svg" alt="GitHub Forks"></a>
+  <a href="LICENSE"><img src="docs/badge-license.svg" alt="License: MIT"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/actions/workflows/ci.yml"><img src="docs/badge-ci.svg" alt="CI"></a>
+  <a href="https://buymeacoffee.com/mjyoke1111"><img src="docs/badge-buy-me-a-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
 A native **DeepSeek Harness (DSH) plugin** (modeled after `dsh-agy-link`) that lets you use your separate **Gemini Web (`gemini.google.com`) Ultra/Pro quota** right inside DSH — with an auto-managed local bridge, in-GUI Google account sign-in, vision, 1M context window, and individual model thinking levels.
