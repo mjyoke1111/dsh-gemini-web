@@ -1,7 +1,7 @@
 # dsh-gemini-web
 
 <p align="center">
-  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="docs/badge-total-downloads.svg" alt="Total Downloads"></a>
+  <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases"><img src="https://badge-service.mjyoke1111.workers.dev/mjyoke1111/dsh-gemini-web.svg" alt="Total Downloads"></a>
   <a href="CHANGELOG.md"><img src="docs/badge-plugin.svg" alt="Plugin v1.1.0"></a>
   <a href="https://github.com/mjyoke1111/dsh-gemini-web/releases/latest"><img src="docs/badge-bridge-release.svg" alt="Bridge Release"></a>
   <a href="https://github.com/mjyoke1111/dsh-gemini-web/stargazers"><img src="docs/badge-stars.svg" alt="GitHub Stars"></a>
