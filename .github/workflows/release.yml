@@ -5,6 +5,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+concurrency:
+  group: main-writes
+  cancel-in-progress: false
+
 permissions:
   contents: write   # 建 Release、传附件要写权限
 
